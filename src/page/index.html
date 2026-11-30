@@ -2,7 +2,10 @@
 <html lang="ru">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content"
+    />
     <meta name="theme-color" content="#121c29" />
     <title>Визуальная новелла</title>
     <link rel="stylesheet" href="/page/player.css" />
@@ -56,7 +59,6 @@
             <p class="location" id="location">История начинается</p>
             <div class="hud-right">
               <p id="turn-label">Ход 1</p>
-              <p id="promise-count">Обещания: 0</p>
               <button
                 class="music-button"
                 id="sound-button"
@@ -78,6 +80,7 @@
             </div>
           </header>
           <aside class="settings" id="settings" hidden>
+            <p id="promise-count">Обещания: 0</p>
             <p>Музыка адаптируется к настроению сцены.</p>
             <label for="sound-volume">Громкость</label>
             <input
@@ -113,7 +116,12 @@
           <div class="waiting" id="waiting" hidden aria-live="polite">
             <span></span> Рассказчик пишет дальше
           </div>
-          <section class="actions" id="actions" hidden aria-label="Ваше действие">
+          <section
+            class="actions"
+            id="actions"
+            hidden
+            aria-label="Ваше действие"
+          >
             <div class="choice-list" id="choice-list"></div>
             <form class="free-answer" id="answer-form">
               <label class="sr-only" for="answer">Свой ответ</label

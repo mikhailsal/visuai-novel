@@ -1,6 +1,7 @@
 body:has(.game:not([hidden])) {
   height: 100dvh;
   min-height: 0;
+  min-width: 0;
   overflow: hidden;
   overscroll-behavior: none;
 }
@@ -150,7 +151,24 @@ body:has(.game:not([hidden])) {
     padding: 0.48rem 0.7rem;
   }
 }
-@media (max-height: 510px) and (min-aspect-ratio: 1/1) {
+/* On small phones the reader has already advanced beyond the final line.
+   Give the response menu the space it needs for every answer and the keyboard. */
+@media (max-width: 740px) and (max-height: 700px) and (orientation: portrait) {
+  .scene {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+  }
+  .scene:has(.actions:not([hidden])) .story-panel {
+    display: none;
+  }
+  .scene .actions {
+    grid-column: 1;
+    grid-row: 4;
+    margin: 0 0.65rem max(0.65rem, env(safe-area-inset-bottom));
+    max-height: 70dvh;
+  }
+}
+@media (max-height: 510px) and (min-width: 511px) and (min-aspect-ratio: 1/1) {
   .scene {
     grid-template-columns: minmax(0, 1fr) minmax(16rem, 39%);
   }
@@ -190,5 +208,28 @@ body:has(.game:not([hidden])) {
     min-height: 2.35rem;
     padding: 0.3rem 0.5rem;
     font-size: 0.9rem;
+  }
+}
+
+@media (max-width: 510px) and (max-height: 510px) {
+  .scene {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+  }
+  .scene .hud {
+    padding: 0.35rem 0.6rem;
+  }
+  .scene:has(.actions:not([hidden])) .story-panel {
+    display: none;
+  }
+  .scene .actions {
+    grid-column: 1;
+    grid-row: 4;
+    margin: 0.3rem 0.65rem;
+    max-height: 77dvh;
+  }
+  .scene .choice {
+    min-height: 2.4rem;
+    padding: 0.35rem 0.6rem;
   }
 }
