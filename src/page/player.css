@@ -1,3 +1,5 @@
+@import "./stage.css";
+
 :root {
   color-scheme: dark;
   font-family: Inter, ui-sans-serif, system-ui, sans-serif;
@@ -133,36 +135,6 @@ textarea::placeholder {
   opacity: 0.55;
   cursor: progress;
 }
-.scene {
-  position: relative;
-  display: grid;
-  min-height: 100vh;
-  grid-template-columns: minmax(0, 1fr) minmax(18rem, 31%);
-  grid-template-rows: auto 1fr auto;
-  isolation: isolate;
-  overflow: hidden;
-  background: #17232d;
-}
-.backdrop {
-  position: absolute;
-  z-index: -3;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  opacity: 0.72;
-  transition: opacity 1.2s ease;
-}
-.backdrop:not([src]) {
-  opacity: 0;
-}
-.scene-shade {
-  position: absolute;
-  z-index: -2;
-  inset: 0;
-  background:
-    linear-gradient(180deg, #040b1259, transparent 42%, #03090ed1),
-    radial-gradient(circle at 50% 42%, transparent 25%, #0000008c);
-}
 .hud {
   grid-column: 1/-1;
   display: flex;
@@ -238,45 +210,6 @@ textarea::placeholder {
   margin: 0 0 0.9rem;
   accent-color: #efc56c;
 }
-.cast {
-  grid-column: 1/-1;
-  grid-row: 2;
-  z-index: -1;
-  display: flex;
-  align-items: end;
-  justify-content: center;
-  gap: clamp(0.5rem, 4vw, 3rem);
-  padding: 1rem 25% 0 1rem;
-}
-.hero {
-  max-width: 31%;
-  max-height: 73vh;
-  object-fit: contain;
-  filter: drop-shadow(0 8px 13px #0009);
-}
-.hero.placeholder {
-  display: grid;
-  place-items: center;
-  width: min(20rem, 35vw);
-  height: min(48vh, 28rem);
-  border: 1px dashed #e3d3b466;
-  border-radius: 50% 50% 0 0;
-  color: #d9d3c5bb;
-  font-size: 0.85rem;
-  text-align: center;
-  padding: 2rem;
-}
-.art-progress {
-  position: absolute;
-  top: 4.8rem;
-  left: 50%;
-  z-index: 2;
-  transform: translateX(-50%);
-  padding: 0.35rem 0.6rem;
-  border: 1px dashed #e7d3a5;
-  background: #14212ad9;
-  font-size: 0.8rem;
-}
 .story-panel {
   grid-column: 1;
   grid-row: 3;
@@ -317,8 +250,10 @@ textarea::placeholder {
 }
 .waiting {
   position: absolute;
-  bottom: 1.5rem;
-  left: 1.5rem;
+  top: 4.4rem;
+  left: clamp(1rem, 3vw, 3rem);
+  padding: 0.45rem 0.7rem;
+  background: #0d161be8;
   z-index: 3;
   color: #ebd7a5;
   font-size: 0.88rem;
@@ -421,31 +356,6 @@ textarea::placeholder {
   .welcome-card {
     padding: 1.5rem;
   }
-  .scene {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto 1fr auto auto;
-    min-height: 100svh;
-  }
-  .cast {
-    padding: 0 1rem;
-  }
-  .hero {
-    max-width: 46%;
-    max-height: 48vh;
-  }
-  .story-panel {
-    grid-column: 1;
-    grid-row: 3;
-    margin: 0.5rem 1rem;
-  }
-  .actions {
-    grid-column: 1;
-    grid-row: 4;
-    margin: 0.5rem 1rem 1rem;
-  }
-  .waiting {
-    bottom: 10.5rem;
-  }
   .hud {
     padding: 0.8rem;
   }
@@ -455,9 +365,6 @@ textarea::placeholder {
   .hud-right > p,
   .location {
     font-size: 0.72rem;
-  }
-  .advance-hint {
-    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {

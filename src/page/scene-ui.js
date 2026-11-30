@@ -1,4 +1,5 @@
-/* global Image, document */
+/* global document */
+import { createArtwork } from "./artwork.js";
 
 export function createSceneUi(deps) {
   const art = createArtwork(deps);
@@ -8,64 +9,6 @@ export function createSceneUi(deps) {
     stage: createStage(deps, art.render),
     updateState: (state) => updateState(deps, art.render, state),
   };
-}
-
-function createArtwork({ el, game }) {
-  const placeName = (background, time) => {
-    const name =
-      game.state?.art?.places?.[background] ||
-      background ||
-      "Неизвестное место";
-    const label = {
-      dawn: "Рассвет",
-      day: "День",
-      dusk: "Сумерки",
-      evening: "Вечер",
-      morning: "Утро",
-      night: "Ночь",
-    }[time];
-    return label ? `${name}. ${label}` : name;
-  };
-  const expression = () => {
-    const line = game.current;
-    const url =
-      game.state?.art?.heroes?.[line?.data.speaker]?.[line?.data.expression];
-    const hero = [...el.cast.querySelectorAll("img")].find(
-      (image) => image.alt === line?.data.speaker,
-    );
-    if (url && hero) hero.src = url;
-  };
-  const render = () => {
-    const data = game.stage;
-    if (!data) return;
-    el.location.textContent = placeName(data.background, data.time);
-    const image =
-      game.state?.art?.backgrounds?.[`${data.background}@${data.time}`];
-    if (image) el.backdrop.src = image;
-    else el.backdrop.removeAttribute("src");
-    renderCast(el, game, data.cast || []);
-    expression();
-  };
-  return { expression, render };
-}
-
-function renderCast(el, game, names) {
-  el.cast.replaceChildren();
-  names.forEach((name) => {
-    const url = game.state?.art?.heroes?.[name]?.neutral;
-    if (url) {
-      const image = new Image();
-      image.className = "hero";
-      image.src = url;
-      image.alt = name;
-      el.cast.append(image);
-    } else {
-      const ghost = document.createElement("div");
-      ghost.className = "hero placeholder";
-      ghost.textContent = name;
-      el.cast.append(ghost);
-    }
-  });
 }
 
 function updateState({ el, game, problem, status }, render, state) {
