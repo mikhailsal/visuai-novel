@@ -7,10 +7,7 @@ test("music selector uses mood specificity instead of saved tag order", () => {
   assert.equal(selectTrack(["тепло", "надежда"]).id, "voyage");
   assert.equal(selectTrack(["дождь", "ночь", "тепло"]).id, "voyage");
   assert.equal(selectTrack(["тревога", "тайна"]).id, "suspense");
-  assert.equal(
-    selectTrack(["ночь", "спокойствие", "тайна"]).id,
-    "suspense",
-  );
+  assert.equal(selectTrack(["ночь", "спокойствие", "тайна"]).id, "suspense");
 });
 
 test("music selector gives silence precedence and retains unknown scenes", () => {
