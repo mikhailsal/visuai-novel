@@ -17,11 +17,12 @@ test("the hangar uses its available illustration, then the exact night setting",
 });
 
 test("the matching set dressing wins over the base, including a restored reaction", () => {
+  const key = "tram@night";
   const art = {
-    backgrounds: { "tram@night": "ordinary" },
-    scene: { key: "tram@night", backgroundLook: "bed", background: "sleeper" },
+    backgrounds: { [key]: "ordinary" },
+    scene: { key, backgroundLook: "bed", background: "sleeper" },
     previousScene: {
-      key: "tram@night",
+      key,
       backgroundLook: "party",
       background: "decorations",
     },
