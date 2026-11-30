@@ -80,6 +80,10 @@ body:has(.game:not([hidden])) {
   transform: translateX(-50%);
   filter: drop-shadow(0 5px 8px #0b10184d);
 }
+.hero.outgoing {
+  z-index: 1;
+  animation: dissolve 180ms ease both;
+}
 .hero[data-framing="waist-up-v1"] {
   height: 99%;
 }

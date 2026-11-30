@@ -22,37 +22,50 @@ export function sceneBackground(art, { background, time }) {
 
 // Decode off-screen. A later stage can supersede this request while it loads.
 export function decodedLayer(image, swap) {
-  let wanted, shown;
+  let pending,
+    wanted,
+    shown,
+    request = 0;
   return (url, framing) => {
-    if (url === wanted) return;
+    if (url === wanted) return pending;
     wanted = url;
+    const version = ++request;
+    pending = undefined;
     if (!url || shown === url) return;
     const next = new Image();
     next.src = url;
-    void next.decode().then(
+    pending = next.decode().then(
       () => {
-        if (wanted !== url) return;
-        swap(image, url, framing);
+        if (version !== request) return;
+        swap(image, next, framing);
+        image = next;
         shown = url;
       },
       () => {
-        if (wanted === url) wanted = undefined;
+        if (version === request) wanted = undefined;
       },
     );
+    return pending;
   };
 }
 
-function showBackdrop(image, url) {
-  if (image.hasAttribute("src")) {
-    const outgoing = image.cloneNode();
-    outgoing.removeAttribute("id");
-    outgoing.classList.add("outgoing");
-    image.after(outgoing);
-    outgoing.addEventListener("animationend", () => outgoing.remove(), {
-      once: true,
-    });
+function dissolve(previous, next) {
+  next.className = previous.className;
+  next.alt = previous.alt;
+  if (previous.id) {
+    next.id = previous.id;
+    previous.removeAttribute("id");
   }
-  image.src = url;
+  previous.parentElement.querySelector(".outgoing")?.remove();
+  if (!previous.hasAttribute("src")) {
+    previous.replaceWith(next);
+    return;
+  }
+  previous.before(next);
+  previous.classList.add("outgoing");
+  previous.addEventListener("animationend", () => previous.remove(), {
+    once: true,
+  });
 }
 
 function makePortrait(name) {
@@ -62,30 +75,38 @@ function makePortrait(name) {
   image.alt = name;
   image.className = "hero";
   slot.append(image);
-  const show = decodedLayer(image, (element, url, framing) => {
-    element.dataset.framing = framing || "legacy-full-body";
-    element.src = url;
+  const show = decodedLayer(image, (old, next, framing) => {
+    next.dataset.framing = framing || "legacy-full-body";
+    dissolve(old, next);
   });
   return { slot, show, pose: "neutral" };
 }
 
 export function createArtwork({ el, game }) {
-  const backdrop = decodedLayer(el.backdrop, showBackdrop);
+  const backdrop = decodedLayer(el.backdrop, dissolve);
   const cast = new Map();
   const expression = () => {
     const line = game.current?.data;
     const speaker = cast.get(line?.speaker);
     if (speaker && line.expression) speaker.pose = line.expression;
     const art = game.state?.art;
-    for (const [name, portrait] of cast) {
-      const variants = art?.heroes?.[name];
-      const pose = variants?.[portrait.pose] ? portrait.pose : "neutral";
-      portrait.show(variants?.[pose], art?.heroFraming?.[name]?.[pose]);
-    }
+    return Promise.all(
+      Array.from(cast, ([name, portrait]) => {
+        const variants = art?.heroes?.[name];
+        const pose = variants?.[portrait.pose] ? portrait.pose : "neutral";
+        return portrait.show(
+          variants?.[pose],
+          art?.heroFraming?.[name]?.[pose],
+        );
+      }),
+    );
   };
   let previousStage;
   const render = () => {
-    const stage = game.stage;
+    const stage =
+      game.stage ||
+      (game.gate &&
+        game.state?.events?.find((event) => event.data.kind === "stage")?.data);
     if (!stage) return;
     const art = game.state?.art;
     const name =
@@ -95,7 +116,11 @@ export function createArtwork({ el, game }) {
     el.location.textContent = [name, times[stage.time]]
       .filter(Boolean)
       .join(". ");
-    backdrop(sceneBackground(art, stage));
+    const previous = game.state?.previousStage?.data;
+    const background = backdrop(
+      sceneBackground(art, stage) ||
+        (previous && sceneBackground(art, previous)),
+    );
     const names = stage.cast || [];
     for (const [name, { slot }] of cast) {
       if (!names.includes(name)) {
@@ -111,7 +136,7 @@ export function createArtwork({ el, game }) {
         el.cast.insertBefore(portrait.slot, el.cast.children[index] || null);
     });
     previousStage = stage;
-    expression();
+    return Promise.all([background, expression()]);
   };
   return { expression, render };
 }

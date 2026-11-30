@@ -21,8 +21,12 @@ function updateState({ el, game, problem, status }, render, state) {
   el.startButton.textContent =
     state.phase === "error" ? "Повторить подготовку" : "Начать игру";
   updateArtStatus(el, state);
-  render();
-  if (state.phase === "playing") showPlaying(el, game, status);
+  const artwork = render();
+  if (state.phase === "playing") {
+    showPlaying(el, game, status);
+    if (game.gate && artwork)
+      prepareFirstFrame(el, game, state, status, artwork);
+  }
   if (state.phase === "preparing")
     status(state.step || "Готовим первую сцену…");
   if (state.phase === "idle")
@@ -55,6 +59,24 @@ function showPlaying(el, game, status) {
   el.startForm.hidden = true;
   el.enterButton.hidden = false;
   status("Первая сцена готова.");
+}
+
+// An available file can still be decoding on the device. Keep the welcome
+// visible until the first frame is painted, with a bounded wait for broken media.
+function prepareFirstFrame(el, game, state, status, artwork) {
+  el.enterButton.disabled = true;
+  status("Открываем первую сцену…");
+  let timer;
+  const deadline = new Promise((resolve) => {
+    timer = setTimeout(resolve, 2500);
+  });
+  void Promise.race([artwork, deadline]).finally(() => {
+    clearTimeout(timer);
+    if (game.gate && game.state === state) {
+      el.enterButton.disabled = false;
+      status("Первая сцена готова.");
+    }
+  });
 }
 
 function showError(el, state, problem, status) {
