@@ -38,6 +38,11 @@ test("six recorded scenes prepare, stream, register new art, and reopen at the f
   const saved = JSON.parse(await readFile(join(root, "current.json"), "utf8"));
   const files = locations(root, saved);
   let state = await settled(runtime, 1);
+  assert.deepEqual(state.sceneTiming, {
+    sampleCount: 0,
+    averageMs: null,
+    active: null,
+  });
   assert.deepEqual(
     state.events.find((event) => event.data.kind === "stage").data.music,
     ["тишина"],
@@ -61,8 +66,11 @@ test("six recorded scenes prepare, stream, register new art, and reopen at the f
     const accepted = runtime.command("action", body);
     assert.ok(!accepted.duplicate);
     assert.ok(runtime.command("action", body).duplicate);
+    assert.equal(runtime.state().sceneTiming.active.turn, turn + 1);
     if (turn > 1) assert.equal(accepted.events.length, 2);
     state = await settled(runtime, turn + 1);
+    assert.equal(state.sceneTiming.sampleCount, turn);
+    assert.equal(state.sceneTiming.active, null);
     assert.ok(
       !Object.hasOwn(
         state.events.find((e) => e.data.kind === "stage").data,
@@ -79,6 +87,7 @@ test("six recorded scenes prepare, stream, register new art, and reopen at the f
   runtime.command("cursor", { gameId, turn: 6, index: 4, outcome: false });
   runtime.close();
   runtime = new Runtime(options);
+  assert.deepEqual(runtime.state().sceneTiming, state.sceneTiming);
   assert.deepEqual(runtime.state().cursor, {
     turn: 6,
     index: 4,

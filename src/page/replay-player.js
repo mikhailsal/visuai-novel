@@ -15,7 +15,7 @@ const readable = (event) =>
   ["line", "reaction", "end"].includes(event.data.kind);
 const idOf = (event) => Number(event.id) || 0;
 
-export function connect(game, accept, problem) {
+export function connect(game, accept, problem, waitStatus) {
   game.source?.close();
   game.source = new EventSource(
     `/api/events?batch=turn&after=${replayAfter([...game.eventRows.values()])}`,
@@ -29,6 +29,10 @@ export function connect(game, accept, problem) {
       problem("Сервер прислал непонятное событие.", true);
     }
   });
+  game.source.onerror = () => {
+    waitStatus.connectionLost();
+  };
+  game.source.onopen = () => waitStatus.connected();
 }
 
 // Restore from the same atomic snapshot as the reading position, then subscribe after its last event.
@@ -63,7 +67,15 @@ export function restoreScene(
       game.visibleCast = state.previousCast ?? [];
       renderArtwork();
     }
-    events.forEach((event) => accept(event));
+    events.forEach((event) => {
+      if (event.data.kind !== "retry" || !state.sceneTiming?.active)
+        return accept(event);
+      const id = idOf(event);
+      if (id) {
+        game.events.add(id);
+        game.eventRows.set(id, event);
+      }
+    });
     return;
   }
   for (const event of events) {
@@ -97,7 +109,7 @@ export function restoreScene(
     showLine(current);
   }
   const error = events.at(-1);
-  if (error?.data.kind === "retry") {
+  if (error?.data.kind === "retry" && !state.sceneTiming?.active) {
     game.events.delete(idOf(error));
     accept(error);
   }
@@ -116,6 +128,7 @@ export function reconcileAction(game, state, problem, clearProblem) {
     return;
   }
   game.pendingAction = action;
+  if (state.sceneTiming?.active?.turn === action.turn) return;
   if (!game.submitting)
     problem(
       "Связь прервалась после действия. Проверьте продолжение или повторите восстановление.",

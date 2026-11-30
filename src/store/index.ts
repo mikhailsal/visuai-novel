@@ -1,4 +1,5 @@
 import { getSession, saveSession } from "./saved-session.js";
+import { startSceneTurn } from "./scene-timing.js";
 import { saveFact, seedStoryFacts } from "./story-facts.js";
 import { castAfterCard } from "../page/cast.js";
 import type { DatabaseSync } from "node:sqlite";
@@ -301,11 +302,7 @@ export class StoryStore {
       )
       .run(game.id, parentTurnId, number, stringify(input), key, Date.now());
     const turn = this.getTurn(Number(inserted.lastInsertRowid));
-    this.database
-      .prepare(
-        "UPDATE games SET phase = 'staging', current_turn_id = ? WHERE id = ?",
-      )
-      .run(turn.id, game.id);
+    startSceneTurn(this.database, turn.id, game.id);
     return turn;
   }
 

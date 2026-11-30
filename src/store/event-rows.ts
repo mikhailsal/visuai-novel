@@ -57,7 +57,7 @@ function readEvents(
   // buffered until that repair completes or publishes another retry marker.
   const visibility = playable
     ? `AND (t.status='complete' OR e.kind IN ('player','reaction')
-     OR (t.status='retry' AND e.id <= (SELECT MAX(marker.id) FROM turn_events marker
+     OR (e.id <= (SELECT MAX(marker.id) FROM turn_events marker
            WHERE marker.turn_id=t.id AND marker.kind='retry')))`
     : "";
   const filter = turnNumber === undefined ? "" : "AND t.number = ?";

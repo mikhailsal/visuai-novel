@@ -14,7 +14,7 @@ export function createSceneUi(deps) {
   };
 }
 
-function updateState({ el, game, problem, status }, render, state) {
+function updateState({ el, game, problem, status, waitStatus }, render, state) {
   game.state = state;
   document.title = `${state.title || "Визуальная новелла"} — визуальная новелла`;
   el.gameTitle.textContent = state.title || "Ночная смена";
@@ -32,8 +32,9 @@ function updateState({ el, game, problem, status }, render, state) {
     if (game.gate && artwork)
       prepareFirstFrame(el, game, state, status, artwork);
   }
-  if (state.phase === "preparing")
+  if (state.phase === "preparing" && !waitStatus.opening(state))
     status(state.step || "Готовим первую сцену…");
+  if (state.phase !== "preparing") waitStatus.opening(state);
   if (state.phase === "idle")
     status(state.step || "Можно начать новую историю.");
   if (state.phase === "error") showError(el, state, problem, status);
@@ -104,8 +105,13 @@ function createStage({ el, enabled, game, music }, render) {
   };
 }
 
-function createLineReader({ el, game, saveCursor, timing }, render) {
+function createLineReader(
+  { el, game, saveCursor, timing, waitStatus },
+  render,
+) {
   return (line) => {
+    if (line.data.kind === "reaction") waitStatus.hide();
+    else waitStatus.stop();
     game.awaitingContent = false;
     game.current = line;
     revealCardCast(game, line.data);
@@ -129,8 +135,9 @@ function createLineReader({ el, game, saveCursor, timing }, render) {
   };
 }
 
-function createOutcome({ el, enabled, game, music, saveCursor }) {
+function createOutcome({ el, enabled, game, music, saveCursor, waitStatus }) {
   return (playSound = false) => {
+    waitStatus.stop();
     game.awaitingContent = false;
     el.outcomeText.textContent = game.outcome;
     el.outcome.hidden = false;
@@ -179,6 +186,8 @@ export function elements() {
     "story-panel",
     "turn-label",
     "waiting",
+    "waiting-text",
+    "wait-announcement",
     "welcome",
     "welcome-copy",
   ];

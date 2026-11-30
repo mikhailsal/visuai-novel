@@ -268,6 +268,7 @@ export class Runtime implements Application {
         turn: 0,
         events: [],
         cursor: null,
+        sceneTiming: { averageMs: null, sampleCount: 0, active: null },
         art: noArt,
       };
     const game = p.store.getGame(p.run.id);
@@ -310,6 +311,7 @@ export class Runtime implements Application {
       previousStage,
       previousCast: stageScene(previousEvents, Infinity)?.cast ?? [],
       cursor,
+      sceneTiming: p.engine.sceneTiming(p.run.id),
       art,
       openPromises: p.store.getOpenPromises(p.run.id).length,
     };

@@ -316,7 +316,7 @@ textarea::placeholder {
   color: #ebd7a5;
   font-size: 0.88rem;
 }
-.waiting span {
+.waiting-dot {
   display: inline-block;
   width: 0.55rem;
   height: 0.55rem;

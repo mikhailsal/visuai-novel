@@ -1,4 +1,10 @@
 import { catchup, rememberedBackdrops } from "../store/rebuild.js";
+import { transaction } from "../store/database.js";
+import {
+  restartSceneAttempt,
+  sceneTiming,
+  setSceneAttemptPhase,
+} from "../store/scene-timing.js";
 import { needsRebuild } from "../sessions/index.js";
 import type {
   PlayerInput,
@@ -60,8 +66,12 @@ export class StoryEngine {
       game.phase === "awaiting_action"
     )
       return undefined;
+    if (this.running.has(game.currentTurnId))
+      return this.runExisting(this.store.getTurn(game.currentTurnId));
     this.store.clearSession(gameId);
-    return this.runExisting(this.store.getTurn(game.currentTurnId));
+    return this.runExisting(
+      this.restart(this.store.getTurn(game.currentTurnId)),
+    );
   }
 
   readEvents(
@@ -78,6 +88,10 @@ export class StoryEngine {
 
   saveCursor(gameId: string, eventId: number): void {
     this.store.saveReadCursor(gameId, eventId);
+  }
+
+  sceneTiming(gameId: string) {
+    return sceneTiming(this.store.database, gameId);
   }
 
   async waitForTurn(turnId: number): Promise<void> {
@@ -137,6 +151,7 @@ export class StoryEngine {
           false,
         );
       } else if (!state.complete) {
+        setSceneAttemptPhase(this.store.database, turn.id, "repairing");
         await this.consume(
           turn,
           game,
@@ -156,6 +171,7 @@ export class StoryEngine {
       if (saved.length === 0) {
         try {
           if (isResumeFailure(error)) this.store.clearSession(turn.gameId);
+          setSceneAttemptPhase(this.store.database, turn.id, "repairing");
           await this.consume(
             turn,
             game,
@@ -196,6 +212,8 @@ export class StoryEngine {
       if (repair && event.kind === "stage" && state.stage) continue;
       if (keepExistingDialogue && event.kind === "line") continue;
       accept(state, event, turn.number, game.totalTurns);
+      if (event.kind === "choices" || event.kind === "end")
+        setSceneAttemptPhase(this.store.database, turn.id, "finishing");
       this.store.appendStageEvent(turn.id, event);
       if (event.kind === "stage" || event.kind === "portrait") {
         try {
@@ -251,6 +269,19 @@ export class StoryEngine {
         /* A provider cache failure must not roll back the story. */
       });
     }
+  }
+
+  private restart(turn: Turn): Turn {
+    return transaction(this.store.database, () => {
+      restartSceneAttempt(this.store.database, turn.id);
+      this.store.database
+        .prepare("UPDATE turns SET status = 'staging' WHERE id = ?")
+        .run(turn.id);
+      this.store.database
+        .prepare("UPDATE games SET phase = 'staging' WHERE id = ?")
+        .run(turn.gameId);
+      return this.store.getTurn(turn.id);
+    });
   }
 }
 

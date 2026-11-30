@@ -1,8 +1,9 @@
 /* global document, window */
-
 import { MusicPlayer } from "/music/browser-player.js";
 import { selectTrack } from "/music/selector.js";
+import { api, readState } from "/page/api.js";
 import { createSceneUi, elements } from "/page/scene-ui.js";
+import { SceneWait } from "/page/scene-wait.js";
 import {
   forgetAction,
   pendingAction,
@@ -35,25 +36,10 @@ const game = {
   turn: 0,
 };
 const music = new MusicPlayer();
+const waitStatus = new SceneWait(el);
 const { saveCursor, timing } = replayPlayer.readingProgress(game, api);
 
-function api(path, options = {}) {
-  return fetch(path, {
-    headers: { "Content-Type": "application/json" },
-    ...options,
-  }).then(async (response) => {
-    if (!response.ok) {
-      const failure = await response.json().catch(() => null);
-      const error = new Error(failure?.error || "Сервер не принял действие.");
-      error.status = response.status;
-      throw error;
-    }
-    return response.status === 204 ? null : response.json();
-  });
-}
-function idOf(event) {
-  return Number(event.id) || 0;
-}
+const idOf = (event) => Number(event.id) || 0;
 function enabled(value) {
   el.answerButton.disabled = !value;
   el.choiceList.querySelectorAll("button").forEach((button) => {
@@ -70,6 +56,8 @@ function setStartBusy() {
 function status(text, bad = false) {
   el.prepStatus.textContent = text;
   el.prepStatus.style.color = bad ? "#f19f87" : "";
+  if (el.waitAnnouncement.textContent !== text)
+    el.waitAnnouncement.textContent = text;
 }
 function problem(message, retry = false) {
   el.errorText.textContent = message;
@@ -88,6 +76,7 @@ function clearProblem() {
     enabled(true);
 }
 function renderChoices() {
+  waitStatus.stop();
   game.awaitingContent = false;
   el.waiting.hidden = true;
   if (!game.choices || !game.actionsUnlocked) return;
@@ -126,7 +115,7 @@ function progress(advanced = false) {
     return;
   }
   game.awaitingContent = shouldWaitForNextScene(game);
-  el.waiting.hidden = !game.awaitingContent;
+  waitStatus.resume(game.awaitingContent);
   if (game.awaitingContent) game.pauseAt ??= performance.now();
 }
 function advance() {
@@ -168,6 +157,7 @@ async function submit(input) {
   el.actions.hidden = true;
   game.current = null;
   game.awaitingContent = true;
+  waitStatus.begin(game.turn + 1);
   el.waiting.hidden = false;
   el.advanceHint.hidden = true;
   if ("text" in input) el.speaker.textContent = el.line.textContent = "";
@@ -190,6 +180,7 @@ async function postAction(action) {
       method: "POST",
       body: JSON.stringify(action),
     });
+    waitStatus.confirm();
     response?.events?.forEach((event) => accept(event));
     if ("text" in action && el.answer.value === action.text)
       el.answer.value = "";
@@ -197,14 +188,17 @@ async function postAction(action) {
     if (!game.failedTurn) clearProblem();
   } catch (cause) {
     if ([400, 409].includes(cause.status)) {
+      waitStatus.stop();
       forgetAction(sessionStorage, action);
       game.pendingAction = null;
       game.restoredGameId = null;
       await refresh();
       problem(cause.message);
       if (game.choices && !game.lines.length) renderChoices();
-    } else if (game.pendingAction?.key === action.key)
+    } else if (game.pendingAction?.key === action.key) {
+      waitStatus.connectionLost();
       problem(cause.message, true);
+    }
   } finally {
     game.submitting = false;
   }
@@ -262,6 +256,7 @@ function accept(event) {
     return;
   }
   if (data.kind === "retry") {
+    waitStatus.stop();
     if (game.pendingAction && event.turn > game.pendingAction.turn) {
       forgetAction(sessionStorage, game.pendingAction);
       game.pendingAction = null;
@@ -273,16 +268,11 @@ function accept(event) {
     );
   }
 }
-function connectEvents() {
-  replayPlayer.connect(game, accept, problem);
-  game.source.onerror = () => {
-    if (game.awaitingContent) el.waiting.hidden = false;
-  };
-}
 async function refresh() {
   if (game.creating) return;
   try {
-    const state = await api("/api/state");
+    const state = await readState();
+    if (!state) return;
     if (game.state?.gameId && game.state.gameId !== state.gameId) {
       game.source?.close();
       game.events = new Set();
@@ -294,6 +284,7 @@ async function refresh() {
       game.source = null;
       game.pendingAction = null;
       game.failedTurn = null;
+      waitStatus.reset();
       clearProblem();
     }
     const storedAction = pendingAction(
@@ -309,6 +300,10 @@ async function refresh() {
         !game.pendingAction &&
         !storedAction;
     }
+    const waiting =
+      state.sceneTiming?.active && !game.current && state.phase === "playing";
+    game.awaitingContent ||= waiting;
+    waitStatus.sync(state, game.awaitingContent);
     updateState(state);
     if (
       game.starting &&
@@ -333,11 +328,12 @@ async function refresh() {
       );
       replayPlayer.restoreScene(game, state, sceneUi, accept);
       revealActionsAtFinalLine();
-      connectEvents();
+      replayPlayer.connect(game, accept, problem, waitStatus);
     } else {
       events.forEach((event) => accept(event));
     }
   } catch (cause) {
+    if (game.awaitingContent) waitStatus.connectionLost();
     status(`Нет связи: ${cause.message}`, true);
   }
 }
@@ -356,6 +352,7 @@ const sceneUi = createSceneUi({
   saveCursor,
   status,
   timing,
+  waitStatus,
 });
 const { outcome, stage, showLine, updateState } = sceneUi;
 function toggleMusic() {
@@ -382,7 +379,7 @@ el.enterButton.addEventListener("click", () => {
   game.restoredGameId = game.state.gameId;
   replayPlayer.restoreScene(game, game.state, sceneUi, accept);
   revealActionsAtFinalLine();
-  connectEvents();
+  replayPlayer.connect(game, accept, problem, waitStatus);
 });
 el.startForm.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -455,6 +452,9 @@ el.retryButton.addEventListener("click", async () => {
     game.pendingAction ??
     pendingAction(sessionStorage, game.state?.gameId, game.turn);
   try {
+    waitStatus.begin(
+      action ? action.turn + 1 : game.failedTurn || game.state?.turn,
+    );
     if (!action) {
       await api("/api/retry", {
         method: "POST",
@@ -463,6 +463,7 @@ el.retryButton.addEventListener("click", async () => {
           gameId: game.state?.gameId,
         }),
       });
+      waitStatus.confirm();
     } else {
       if (game.current?.turn === action.turn) game.current = null;
       await postAction(action);
@@ -470,6 +471,7 @@ el.retryButton.addEventListener("click", async () => {
     }
     clearProblem();
   } catch (cause) {
+    waitStatus.connectionLost();
     problem(cause.message, true);
   } finally {
     game.submitting = false;

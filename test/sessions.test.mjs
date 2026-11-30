@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { cleanupArgs } from "../dist/sessions/cleanup.js";
 import { needsRebuild } from "../dist/sessions/index.js";
+import { schemaVersion } from "../dist/store/database.js";
 
 test("retirement targets exactly one conversation and never an empty ID or filter", () => {
   const id = "cf220bf7-1964-4544-93ad-f2fda965af72";
@@ -92,7 +93,7 @@ test("reopening a v2 save retains the native conversation and initializes its ne
   const ref = { conversationId: "saved", completedTurn: 6, tokenCount: 27000 };
   store.saveSession("game", ref);
   store.database.exec(
-    "ALTER TABLE sessions DROP COLUMN cumulative_input; PRAGMA user_version = 2",
+    "DROP TABLE scene_timing; ALTER TABLE sessions DROP COLUMN cumulative_input; PRAGMA user_version = 2",
   );
   store.close();
   store = new StoryStore(path);
@@ -100,6 +101,6 @@ test("reopening a v2 save retains the native conversation and initializes its ne
   assert.deepEqual(store.getSession("game"), ref);
   assert.equal(
     store.database.prepare("PRAGMA user_version").get().user_version,
-    3,
+    schemaVersion,
   );
 });

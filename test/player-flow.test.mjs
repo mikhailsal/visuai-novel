@@ -21,6 +21,17 @@ test("art progress HUD is absent from the player page", async () => {
   assert.doesNotMatch(page, /art-progress/);
 });
 
+test("wait time is visual while polite announcements remain separate", async () => {
+  const page = await readFile(
+    new URL("../src/page/index.html", import.meta.url),
+    "utf8",
+  );
+  assert.match(page, /id="waiting-text"/);
+  assert.match(page, /id="wait-announcement" aria-live="polite"/);
+  assert.doesNotMatch(page, /id="waiting" hidden aria-live/);
+  assert.doesNotMatch(page, /id="prep-status" aria-live/);
+});
+
 test("reader shortcuts preserve controls and follow the visible stage", async () => {
   const { displayedTurn, readerKeyAction } =
     await import("../src/page/replay.js");

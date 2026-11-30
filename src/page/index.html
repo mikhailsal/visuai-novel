@@ -22,9 +22,7 @@
             История рождается по ходу игры. Ваши слова останутся в памяти тех,
             кто их слышал.
           </p>
-          <div class="prep-status" id="prep-status" aria-live="polite">
-            Открываем игру…
-          </div>
+          <div class="prep-status" id="prep-status">Открываем игру…</div>
           <form id="start-form" class="start-form">
             <label for="notes"
               >Заметки к истории <span>необязательно</span></label
@@ -110,8 +108,9 @@
               Пробел или клик — дальше
             </p>
           </div>
-          <div class="waiting" id="waiting" hidden aria-live="polite">
-            <span></span> Готовим следующую сцену…
+          <div class="waiting" id="waiting" hidden>
+            <span class="waiting-dot"></span>
+            <span id="waiting-text">Готовим следующую сцену…</span>
           </div>
           <section
             class="actions"
@@ -149,5 +148,6 @@
         </div>
       </section>
     </main>
+    <p class="sr-only" id="wait-announcement" aria-live="polite"></p>
   </body>
 </html>

@@ -225,6 +225,51 @@ test("restoring between turns retains only the prior stage's visible cast", asyn
   assert.deepEqual(game.visibleCast, ["Ада"]);
 });
 
+test("an active retry snapshot does not reopen an older retry error", async () => {
+  const { restoreScene } = await import("../src/page/replay-player.js");
+  const game = { events: new Set(), eventRows: new Map() };
+  const retries = [];
+  restoreScene(
+    game,
+    {
+      events: [{ id: 1, turn: 2, data: { kind: "retry" } }],
+      sceneTiming: {
+        active: { turn: 2, elapsedMs: 1_000, phase: "repairing" },
+      },
+    },
+    {
+      stage: assert.fail,
+      showLine: assert.fail,
+      renderArtwork: () => {},
+      outcome: assert.fail,
+    },
+    (event) => retries.push(event),
+  );
+  assert.deepEqual(retries, []);
+  assert.equal(game.eventRows.has(1), true);
+});
+
+test("an active retry snapshot suppresses a stale action delivery warning", async () => {
+  const { reconcileAction } = await import("../src/page/replay-player.js");
+  const messages = [];
+  reconcileAction(
+    {
+      pendingAction: { gameId: "depot", turn: 2, key: "once", choice: 1 },
+      submitting: false,
+    },
+    {
+      gameId: "depot",
+      turn: 2,
+      sceneTiming: {
+        active: { turn: 2, elapsedMs: 1_000, phase: "repairing" },
+      },
+    },
+    (message) => messages.push(message),
+    assert.fail,
+  );
+  assert.deepEqual(messages, []);
+});
+
 test("restoring a new-stage card does not replay a branch reaction from its prior stage", async () => {
   const { restoreScene } = await import("../src/page/replay-player.js");
   const events = [

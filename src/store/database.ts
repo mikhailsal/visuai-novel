@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 
-export const schemaVersion = 3;
+export const schemaVersion = 4;
 
 export function openDatabase(path: string): DatabaseSync {
   const database = new DatabaseSync(path, { timeout: 5_000 });
@@ -26,6 +26,7 @@ function migrate(database: DatabaseSync): void {
     if (version < 2) migrateV2(database);
     if (version < 3)
       database.exec("ALTER TABLE sessions ADD COLUMN cumulative_input INTEGER");
+    if (version < 4) createTiming(database);
     database.exec(`PRAGMA user_version = ${String(schemaVersion)};`);
   });
 }
@@ -112,6 +113,17 @@ function migrateV2(database: DatabaseSync): void {
     ALTER TABLE games ADD COLUMN voice_json TEXT;
     ALTER TABLE facts ADD COLUMN secret INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE facts ADD COLUMN known_by_json TEXT;
+  `);
+}
+
+function createTiming(database: DatabaseSync): void {
+  database.exec(`
+    CREATE TABLE scene_timing (
+      turn_id INTEGER PRIMARY KEY REFERENCES turns(id),
+      attempt_started_at INTEGER NOT NULL,
+      phase TEXT NOT NULL CHECK(phase IN ('writing', 'finishing', 'repairing')),
+      unrepresentative INTEGER NOT NULL DEFAULT 0 CHECK(unrepresentative IN (0, 1))
+    ) STRICT;
   `);
 }
 
