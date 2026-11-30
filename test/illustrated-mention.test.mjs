@@ -12,13 +12,13 @@ test("an offstage portrait starts rendering before narration, stays private, and
   const tempRoot = resolve(".gstack/tmp");
   await mkdir(tempRoot, { recursive: true });
   const root = await mkdtemp(join(tempRoot, "illustrated-mention-"));
-  let releaseOpening;
-  let releaseSecond;
+  const opening = deferred();
+  const second = deferred();
+  const portrait = deferred();
   let portraitStarted = false;
-  let releasePortrait;
   const staging = scriptedStaging({
-    opening: () => new Promise((resolve) => (releaseOpening = resolve)),
-    second: () => new Promise((resolve) => (releaseSecond = resolve)),
+    opening: () => opening.promise,
+    second: () => second.promise,
   });
   const runtime = new Runtime({
     root,
@@ -28,12 +28,16 @@ test("an offstage portrait starts rendering before narration, stays private, and
     renderer: async (job) => {
       if (job.kind === "hero" && job.subject === "Илья") {
         portraitStarted = true;
-        await new Promise((resolve) => (releasePortrait = resolve));
+        await portrait.promise;
       }
       return image;
     },
   });
   t.after(async () => {
+    // Never leave the runtime or Gallery waiting if an assertion aborts early.
+    opening.resolve();
+    second.resolve();
+    portrait.resolve();
     await runtime.stop();
     await rm(root, { recursive: true, force: true });
   });
@@ -42,19 +46,15 @@ test("an offstage portrait starts rendering before narration, stays private, and
     notes: "Тестовый мир",
     turnLimit: 2,
   });
-  await until(() => portraitStarted && typeof releaseOpening === "function");
+  await until(() => portraitStarted);
   const beforeLine = runtime.state();
   assert.equal(
     beforeLine.events.some((event) => event.data.kind === "portrait"),
     false,
   );
-  const firstStage = beforeLine.events.find(
-    (event) => event.data.kind === "stage",
-  );
-  assert.deepEqual(firstStage?.data.cast, ["Вера"]);
   assert.equal(
-    firstStage?.data.background_look,
-    "Двор залит ливнем, аварийные лампы мигают.",
+    beforeLine.events.some((event) => event.data.kind === "stage"),
+    false,
   );
   assert.equal(
     beforeLine.events.some((event) => event.data.kind === "line"),
@@ -62,23 +62,52 @@ test("an offstage portrait starts rendering before narration, stays private, and
   );
   assert.equal(beforeLine.art.portraitStatus?.["Илья"], "pending");
 
-  releaseOpening();
+  opening.resolve();
   await until(() =>
     runtime.state().events.some((event) => event.data.kind === "accepted"),
   );
-  runtime.command("action", { gameId, turn: 1, choice: 1, key: "show-ilya" });
-  await until(() => typeof releaseSecond === "function");
-  const onscreen = runtime.state();
-  const secondStage = onscreen.events.find(
-    (event) => event.turn === 2 && event.data.kind === "stage",
+  const firstStage = runtime
+    .state()
+    .events.find((event) => event.data.kind === "stage");
+  assert.deepEqual(firstStage?.data.cast, ["Вера"]);
+  assert.equal(
+    firstStage?.data.background_look,
+    "Двор залит ливнем, аварийные лампы мигают.",
   );
-  assert.deepEqual(secondStage?.data.cast, ["Вера", "Илья"]);
+  runtime.command("action", { gameId, turn: 1, choice: 1, key: "show-ilya" });
+  await until(() => runtime.state().art.portraitStatus?.["Илья"] === "pending");
+  const onscreen = runtime.state();
+  assert.equal(
+    onscreen.events.some(
+      (event) => event.turn === 2 && event.data.kind === "stage",
+    ),
+    false,
+  );
   assert.equal(onscreen.art.portraitStatus?.["Илья"], "pending");
 
-  releasePortrait();
+  second.resolve();
+  await until(() =>
+    runtime
+      .state()
+      .events.some(
+        (event) => event.turn === 2 && event.data.kind === "accepted",
+      ),
+  );
+  const secondStage = runtime
+    .state()
+    .events.find((event) => event.turn === 2 && event.data.kind === "stage");
+  assert.deepEqual(secondStage?.data.cast, ["Вера", "Илья"]);
+  portrait.resolve();
   await until(() => runtime.state().art.portraitStatus?.["Илья"] === "ready");
-  releaseSecond();
 });
+
+function deferred() {
+  let resolve;
+  return {
+    promise: new Promise((done) => (resolve = done)),
+    resolve: () => resolve(),
+  };
+}
 
 function scriptedStaging(gates) {
   return {

@@ -7,6 +7,7 @@ import {
   pendingActions,
   readableIndex,
   replayAfter,
+  shouldRevealActions,
 } from "./replay.js";
 
 const readable = (event) =>
@@ -35,6 +36,7 @@ export function restoreScene(game, state, stage, showLine, outcome, accept) {
   game.pendingStage = null;
   game.actionsUnlocked = false;
   game.choices = null;
+  game.choicesTurn = null;
   game.outcome = null;
   if (!current) {
     if (state.previousStage) stage(state.previousStage);
@@ -54,11 +56,16 @@ export function restoreScene(game, state, stage, showLine, outcome, accept) {
   game.lines = after.filter((e) => e.data.kind !== "end");
   const terminal = events.find((e) => ["choices", "end"].includes(e.data.kind));
   game.choices = terminal?.data.choices ?? null;
+  game.choicesTurn = terminal?.data.kind === "choices" ? terminal.turn : null;
   game.outcome = terminal?.data.outcome ?? null;
   if (current.data.kind === "end") {
     game.current = current;
     outcome();
-  } else showLine(current);
+  } else {
+    game.current = current;
+    game.actionsUnlocked = shouldRevealActions(game);
+    showLine(current);
+  }
   const error = events.at(-1);
   if (error?.data.kind === "retry") {
     game.events.delete(idOf(error));

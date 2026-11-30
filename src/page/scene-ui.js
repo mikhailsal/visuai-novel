@@ -87,6 +87,7 @@ function createStage({ el, enabled, game, music }, render) {
       game.lines = [];
       game.current = null;
       game.choices = null;
+      game.choicesTurn = null;
       game.outcome = null;
     }
     el.outcome.hidden = true;

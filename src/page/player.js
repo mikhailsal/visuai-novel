@@ -8,6 +8,8 @@ import {
   pendingAction,
   readerKeyAction,
   rememberAction,
+  shouldRevealActions,
+  shouldWaitForNextScene,
 } from "/page/replay.js";
 import {
   connect,
@@ -97,10 +99,7 @@ function renderChoices() {
   el.actions.hidden = false;
   el.advanceHint.hidden = true;
   enabled(true);
-  if (el.choiceList.childElementCount) {
-    el.choiceList.firstElementChild.focus({ preventScroll: true });
-    return;
-  }
+  if (el.choiceList.childElementCount) return;
   game.choices.forEach((choice, index) => {
     const button = document.createElement("button");
     button.className = "choice";
@@ -109,26 +108,31 @@ function renderChoices() {
     button.addEventListener("click", () => choose(index));
     el.choiceList.append(button);
   });
-  (el.choiceList.firstElementChild || el.answer).focus({ preventScroll: true });
+}
+function revealActionsAtFinalLine() {
+  if (!shouldRevealActions(game)) return false;
+  game.actionsUnlocked = true;
+  renderChoices();
+  return true;
 }
 function progress(advanced = false) {
   const line = game.lines.shift();
   if (line) {
     showLine(line);
+    revealActionsAtFinalLine();
     return;
   }
   if (game.choices) {
-    if (advanced) game.actionsUnlocked = true;
-    renderChoices();
+    revealActionsAtFinalLine();
     return;
   }
   if (game.outcome) {
     if (advanced) outcome(true);
     return;
   }
-  game.awaitingContent = true;
-  el.waiting.hidden = false;
-  game.pauseAt ??= performance.now();
+  game.awaitingContent = shouldWaitForNextScene(game);
+  el.waiting.hidden = !game.awaitingContent;
+  if (game.awaitingContent) game.pauseAt ??= performance.now();
 }
 function advance() {
   if (
@@ -170,6 +174,8 @@ async function submit(input) {
   game.current = null;
   game.awaitingContent = true;
   el.waiting.hidden = false;
+  el.advanceHint.hidden = true;
+  if ("text" in input) el.speaker.textContent = el.line.textContent = "";
   if ("choice" in input) game.reactionAt = performance.now();
   enabled(false);
   const action = rememberAction(sessionStorage, {
@@ -250,14 +256,8 @@ function accept(event) {
   if (data.kind === "choices") {
     if (event.turn !== (game.pendingStage?.turn ?? game.turn)) return;
     game.choices = data.choices || [];
-    if (
-      game.awaitingContent &&
-      game.current?.turn === event.turn &&
-      !game.lines.length
-    ) {
-      game.actionsUnlocked = true;
-      renderChoices();
-    }
+    game.choicesTurn = event.turn;
+    revealActionsAtFinalLine();
     return;
   }
   if (data.kind === "end") {
@@ -281,7 +281,7 @@ function accept(event) {
 function connectEvents() {
   connect(game, accept, problem);
   game.source.onerror = () => {
-    el.waiting.hidden = false;
+    if (game.awaitingContent) el.waiting.hidden = false;
   };
 }
 async function refresh() {
@@ -336,6 +336,7 @@ async function refresh() {
         state.turn,
       );
       restoreScene(game, state, stage, showLine, outcome, accept);
+      revealActionsAtFinalLine();
       connectEvents();
     } else {
       events.forEach((event) => accept(event));
@@ -382,6 +383,7 @@ el.enterButton.addEventListener("click", () => {
   if (game.muted) toggleMusic();
   game.restoredGameId = game.state.gameId;
   restoreScene(game, game.state, stage, showLine, outcome, accept);
+  revealActionsAtFinalLine();
   connectEvents();
 });
 el.startForm.addEventListener("submit", async (event) => {

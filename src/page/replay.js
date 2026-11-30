@@ -74,6 +74,38 @@ export function displayedTurn(stage, turn) {
   return stage?.turn ?? turn ?? 1;
 }
 
+// Actions belong beside the last readable card, not behind an extra advance.
+// A terminal may arrive before or after that card, so keep this predicate free
+// of delivery order and require both pieces to be present.
+export function shouldRevealActions({
+  choices,
+  choicesTurn,
+  current,
+  lines,
+  pendingStage,
+  turn,
+}) {
+  const visibleTurn = pendingStage?.turn ?? turn ?? current?.turn;
+  return (
+    Array.isArray(choices) &&
+    ["line", "reaction"].includes(current?.data?.kind) &&
+    lines.length === 0 &&
+    current.turn === visibleTurn &&
+    (choicesTurn === undefined || choicesTurn === visibleTurn)
+  );
+}
+
+// Whole scenes are delivered together. The only reader wait is the branch
+// boundary after a submitted action or a stored reaction, while the next scene
+// is being prepared.
+export function shouldWaitForNextScene({ choices, current, outcome }) {
+  return (
+    choices === null &&
+    outcome === null &&
+    (!current || current.data?.kind === "reaction")
+  );
+}
+
 export function readerKeyAction(event, state) {
   if (event.key === "Escape" && state.settingsVisible) return "close-settings";
   if (

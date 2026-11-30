@@ -158,21 +158,21 @@ body:has(.game:not([hidden])) {
     padding: 0.48rem 0.7rem;
   }
 }
-/* On small phones the reader has already advanced beyond the final line.
-   Give the response menu the space it needs for every answer and the keyboard. */
+/* Keep the final readable card on screen while the response menu opens. */
 @media (max-width: 740px) and (max-height: 700px) and (orientation: portrait) {
   .scene {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr) auto auto;
   }
   .scene:has(.actions:not([hidden])) .story-panel {
-    display: none;
+    display: block;
+    max-height: 23dvh;
   }
   .scene .actions {
     grid-column: 1;
     grid-row: 4;
     margin: 0 0.65rem max(0.65rem, env(safe-area-inset-bottom));
-    max-height: 70dvh;
+    max-height: 47dvh;
   }
 }
 @media (max-height: 510px) and (min-width: 511px) and (min-aspect-ratio: 1/1) {
@@ -227,13 +227,14 @@ body:has(.game:not([hidden])) {
     padding: 0.35rem 0.6rem;
   }
   .scene:has(.actions:not([hidden])) .story-panel {
-    display: none;
+    display: block;
+    max-height: 22dvh;
   }
   .scene .actions {
     grid-column: 1;
     grid-row: 4;
     margin: 0.3rem 0.65rem;
-    max-height: 77dvh;
+    max-height: 49dvh;
   }
   .scene .choice {
     min-height: 2.4rem;

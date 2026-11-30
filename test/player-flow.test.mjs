@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-test("scene actions start hidden so the reader must advance past the final line", async () => {
+test("scene actions start hidden until a final readable line and terminal are both available", async () => {
   const page = await readFile(
     new URL("../src/page/index.html", import.meta.url),
     "utf8",
@@ -43,6 +43,13 @@ test("reader shortcuts preserve controls and follow the visible stage", async ()
   );
   assert.equal(
     readerKeyAction(
+      { key: " ", repeat: false, target: { closest: () => true } },
+      { ...state, actionsUnlocked: true, choices: [{ label: "One" }] },
+    ),
+    null,
+  );
+  assert.equal(
+    readerKeyAction(
       { key: "Escape", target: page },
       { ...state, settingsVisible: true },
     ),
@@ -52,7 +59,74 @@ test("reader shortcuts preserve controls and follow the visible stage", async ()
   assert.equal(displayedTurn({ turn: 1 }, 2), 1);
 });
 
-test("restoring a scene requires an explicit advance before actions unlock", async () => {
+test("actions reveal only beside the final readable card", async () => {
+  const { shouldRevealActions, shouldWaitForNextScene } =
+    await import("../src/page/replay.js");
+  const finalLine = { turn: 2, data: { kind: "line" } };
+  assert.equal(
+    shouldRevealActions({
+      choices: [],
+      choicesTurn: 2,
+      current: finalLine,
+      lines: [],
+      turn: 2,
+    }),
+    true,
+  );
+  assert.equal(
+    shouldRevealActions({
+      choices: [],
+      choicesTurn: 2,
+      current: finalLine,
+      lines: [{ turn: 2, data: { kind: "line" } }],
+      turn: 2,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldRevealActions({
+      choices: [],
+      choicesTurn: 3,
+      current: finalLine,
+      lines: [],
+      turn: 2,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldRevealActions({
+      choices: [],
+      choicesTurn: 3,
+      current: { turn: 2, data: { kind: "reaction" } },
+      lines: [],
+      pendingStage: { turn: 3 },
+      turn: 2,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldWaitForNextScene({
+      choices: null,
+      outcome: null,
+      current: finalLine,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldWaitForNextScene({
+      choices: null,
+      outcome: null,
+      current: { turn: 2, data: { kind: "reaction" } },
+    }),
+    true,
+  );
+  assert.equal(
+    shouldWaitForNextScene({ choices: [], outcome: null, current: null }),
+    false,
+  );
+});
+
+test("restoring the final readable line unlocks choices without an extra advance", async () => {
   const { restoreScene } = await import("../src/page/replay-player.js");
   const game = { events: new Set(), eventRows: new Map() };
   const state = {
@@ -71,5 +145,5 @@ test("restoring a scene requires an explicit advance before actions unlock", asy
     () => {},
     () => {},
   );
-  assert.equal(game.actionsUnlocked, false);
+  assert.equal(game.actionsUnlocked, true);
 });
