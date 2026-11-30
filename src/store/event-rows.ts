@@ -47,6 +47,41 @@ export function readPublicEvents(
   }));
 }
 
+/**
+ * Reader-facing events do not reveal a streaming scene one line at a time.
+ * The player's submitted text and choice reactions are durable immediately;
+ * all other scene material is released as one card after completion. A retry
+ * deliberately releases its saved prefix and error so recovery remains
+ * visible and its event IDs are never skipped.
+ */
+export function readPlayableEvents(
+  database: DatabaseSync,
+  gameId: string,
+  afterId: number,
+  turnNumber?: number,
+): PublicEvent[] {
+  const filter = turnNumber === undefined ? "" : "AND t.number = ?";
+  const rows = database
+    .prepare(
+      `
+    SELECT e.id, t.number, e.public_json FROM turn_events e JOIN turns t ON t.id = e.turn_id
+    WHERE t.game_id = ? AND e.id > ? ${filter} AND e.public_json IS NOT NULL
+      AND (t.status IN ('complete', 'retry') OR e.kind IN ('player', 'reaction'))
+    ORDER BY e.id
+  `,
+    )
+    .all(
+      ...(turnNumber === undefined
+        ? [gameId, afterId]
+        : [gameId, afterId, turnNumber]),
+    );
+  return rows.map((row) => ({
+    id: number(row.id),
+    turn: number(row.number),
+    data: publicData(text(row.public_json)),
+  }));
+}
+
 function publicData(json: string): Record<string, unknown> {
   const data = parse(json) as Record<string, unknown>;
   if (data.kind === "stage") delete data.request_image;
