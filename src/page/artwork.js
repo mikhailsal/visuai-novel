@@ -9,11 +9,18 @@ const times = {
   night: "Ночь",
 };
 
-export function sceneBackground(art, { background, time }) {
+export function sceneBackground(
+  art,
+  { background, time, background_look: look },
+) {
   const key = `${background}@${time}`;
+  const view = [art?.scene, art?.previousScene].find(
+    (scene) =>
+      scene?.key === key && scene.backgroundLook === look && scene.background,
+  );
   return (
+    view?.background ||
     art?.backgrounds?.[key] ||
-    (art?.scene?.key === key && art.scene.background) ||
     Object.entries(art?.backgrounds || {}).find(([id]) =>
       id.startsWith(`${background}@`),
     )?.[1]
@@ -21,7 +28,7 @@ export function sceneBackground(art, { background, time }) {
 }
 
 // Decode off-screen. A later stage can supersede this request while it loads.
-export function decodedLayer(image, swap) {
+export function decodedLayer(image, swap, failed) {
   let pending,
     wanted,
     shown,
@@ -42,7 +49,10 @@ export function decodedLayer(image, swap) {
         shown = url;
       },
       () => {
-        if (version === request) wanted = undefined;
+        if (version === request) {
+          wanted = undefined;
+          failed?.();
+        }
       },
     );
     return pending;
@@ -75,10 +85,38 @@ function makePortrait(name) {
   image.alt = name;
   image.className = "hero";
   slot.append(image);
-  const show = decodedLayer(image, (old, next, framing) => {
-    next.dataset.framing = framing || "legacy-full-body";
-    dissolve(old, next);
-  });
+  const placeholder = document.createElement("div");
+  placeholder.className = "portrait-status";
+  placeholder.hidden = true;
+  placeholder.setAttribute("role", "status");
+  const caption = document.createElement("strong");
+  caption.textContent = name;
+  const detail = document.createElement("span");
+  placeholder.append(caption, detail);
+  slot.append(placeholder);
+  let painted = false;
+  const describe = (status) => {
+    if (painted) return;
+    placeholder.hidden = false;
+    const unavailable = status === "unavailable";
+    const message = unavailable ? "Портрет недоступен" : "Портрет проявляется…";
+    if (detail.textContent !== message) detail.textContent = message;
+    placeholder.classList.toggle("unavailable", unavailable);
+  };
+  const load = decodedLayer(
+    image,
+    (old, next, framing) => {
+      painted = true;
+      placeholder.hidden = true;
+      next.dataset.framing = framing || "legacy-full-body";
+      dissolve(old, next);
+    },
+    () => describe("unavailable"),
+  );
+  const show = (url, framing, status) => {
+    describe(status);
+    return load(url, framing);
+  };
   return { slot, show, pose: "neutral" };
 }
 
@@ -143,6 +181,7 @@ export function createArtwork({ el, game }) {
         return portrait.show(
           variants?.[pose],
           art?.heroFraming?.[name]?.[pose],
+          art?.portraitStatus?.[name],
         );
       }),
     );

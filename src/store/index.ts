@@ -4,7 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { openDatabase, transaction } from "./database.js";
 import {
   appendPrivateEvent,
-  persistStagedImageRequest,
+  recordArtRequest,
   publishTerminal,
   readPublicEvents,
   readStageEvents,
@@ -309,6 +309,11 @@ export class StoryStore {
   }
 
   private appendEvent(turnId: number, event: StageEvent): void {
+    recordArtRequest(this.database, turnId, event);
+    if (event.kind === "portrait") {
+      appendPrivateEvent(this.database, turnId, event.kind, event);
+      return;
+    }
     if (event.kind === "memory") {
       this.applyMemory(turnId, event.facts, event.promises, event.resolved);
       this.database
@@ -412,7 +417,6 @@ export class StoryStore {
     }
     for (const resolution of resolved)
       this.resolvePromise(turn.gameId, resolution.id, resolution.state);
-    persistStagedImageRequest(this.database, turn.gameId, turnId);
   }
 
   private savePromise(

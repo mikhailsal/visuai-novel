@@ -57,6 +57,7 @@ export class Gallery {
   private retriesExhausted = false;
   private scene: Scene;
   private first = new Set<string>();
+  private mentioned = new Set<string>();
 
   constructor(
     private readonly directory: string,
@@ -90,6 +91,13 @@ export class Gallery {
     this.world = world;
     if (scene) this.scene = scene;
     this.first = new Set(first);
+    this.mentioned = new Set(
+      world.heroes
+        .map((hero) =>
+          filename({ kind: "hero", subject: hero.name, variant: "neutral" }),
+        )
+        .filter((file) => this.first.has(file)),
+    );
     this.jobs = pictures(world, this.opening);
     const focused = this.focusedFiles();
     const priority = new Set([...focused, ...this.first]);
@@ -155,8 +163,7 @@ export class Gallery {
           });
           const status = this.done.has(neutral)
             ? "ready"
-            : !this.enabled ||
-                (this.retriesExhausted && this.failures.has(neutral))
+            : !this.enabled || this.retriesExhausted
               ? "unavailable"
               : "pending";
           return [hero.name, status];
@@ -213,8 +220,9 @@ export class Gallery {
   }
 
   private rank(file: string, focused: string[], priority: Set<string>) {
-    if (file === focused[0]) return 3;
-    if (focused.includes(file)) return 2;
+    if (file === focused[0]) return 4;
+    if (focused.includes(file)) return 3;
+    if (this.mentioned.has(file)) return 2;
     return Number(priority.has(file));
   }
 
@@ -261,7 +269,7 @@ export class Gallery {
     if (!this.enabled || this.closed) return;
     const desired = [
       ...focused.filter((file) => !this.done.has(file)),
-      ...[...this.first].filter(
+      ...[...this.mentioned].filter(
         (file) => !this.done.has(file) && !focused.includes(file),
       ),
     ].slice(0, 3);
@@ -320,19 +328,12 @@ export class Gallery {
               }),
             )
           : undefined;
-      const ref = heroRef ?? backgroundRef;
       if (heroRef && !existsSync(heroRef)) continue;
-      if (
-        backgroundRef &&
-        !this.done.has(
-          filename({
-            kind: "place",
-            subject: this.scene.place,
-            variant: this.scene.time,
-          }),
-        )
-      )
-        continue;
+      const ref =
+        heroRef ??
+        (backgroundRef && existsSync(backgroundRef)
+          ? backgroundRef
+          : undefined);
       const controller = new AbortController();
       const batch = (this.batch ??= {
         succeeded: 0,

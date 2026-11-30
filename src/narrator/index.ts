@@ -210,7 +210,9 @@ function visualCards(context: TurnContext): string {
     world.style === undefined ? "" : `Стиль изображений: ${world.style}\n`;
   const heroes = world.heroes.map(heroCard).join("\n");
   const places = world.places.map(placeCard).join("\n");
-  return `${style}Визуальные карточки героев:\n${heroes}\n\nВизуальные карточки мест:\n${places}\n\n`;
+  const artRules =
+    'Для уже изображённого места соблюдай детали карточки. Если обстановка существенно отличается, передай видимые изменения в stage.background_look. При первом упоминании нового персонажа закажи его портрет отдельной строкой {"kind":"portrait","name":"имя","look":"внешность"}, между stage и концом реплик. Включай в cast только присутствующих.';
+  return `${artRules}\n${style}Визуальные карточки героев:\n${heroes}\n\nВизуальные карточки мест:\n${places}\n\n`;
 }
 
 function actionPrompt(input: PlayerInput): string {

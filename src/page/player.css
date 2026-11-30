@@ -155,6 +155,44 @@ textarea::placeholder {
     transform: rotate(1turn);
   }
 }
+.portrait-status {
+  position: absolute;
+  top: 24%;
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  gap: 0.2rem;
+  justify-items: center;
+  padding: 0.5rem 0.75rem;
+  width: max-content;
+  max-width: 96%;
+  border: 1px solid #e6cc976b;
+  background: #0c151ded;
+  color: #fff6e4;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.portrait-status strong {
+  font:
+    600 1rem Georgia,
+    serif;
+}
+.portrait-status span {
+  font-size: 0.75rem;
+  color: #d4c4a7;
+}
+.portrait-status:not(.unavailable)::before {
+  content: "";
+  width: 1.4rem;
+  height: 2px;
+  background: #e8bc62;
+  animation: pulse 1.1s ease-in-out infinite alternate;
+}
+@media (prefers-reduced-motion: reduce) {
+  .portrait-status:not(.unavailable)::before {
+    animation: none;
+  }
+}
 .hud {
   grid-column: 1/-1;
   display: flex;

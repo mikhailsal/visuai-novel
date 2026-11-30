@@ -27,7 +27,7 @@ export function dressedBackground(
   time: string,
   backgroundLook: string,
 ): Picture {
-  const description = `${place.look}\n\nStage dressing: ${backgroundLook}`;
+  const description = `${place.look}\nTime of day: ${time}.\nVisible changes to the location: ${backgroundLook}`;
   const variant = createHash("sha256")
     .update(JSON.stringify([place.id, time, place.look, backgroundLook]))
     .digest("hex");

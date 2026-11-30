@@ -124,9 +124,12 @@ export function codexRenderer(cwd: string, appSignal?: AbortSignal): Renderer {
       const file = await callCodex(
         base +
           "Wide 16:9 landscape, no people. Eye-level visual-novel backdrop with an open, unobstructed foreground and side breathing room for portrait overlays; keep furniture and machinery in the middle or background, never as a close foreground obstruction. " +
+          (ref
+            ? "Keep the architecture, framing and style of the reference. Apply the changed scene details clearly. "
+            : "") +
           description,
         cwd,
-        undefined,
+        ref,
         signal,
       );
       return sharp(file)

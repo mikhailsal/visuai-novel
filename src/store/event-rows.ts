@@ -10,7 +10,7 @@ export function readStageEvents(
     .prepare(
       `
         SELECT kind, public_json, private_json FROM turn_events WHERE turn_id = ?
-        AND kind IN ('stage', 'line', 'choices', 'end', 'memory') ORDER BY id
+        AND kind IN ('stage', 'portrait', 'line', 'choices', 'end', 'memory') ORDER BY id
       `,
     )
     .all(turnId);
@@ -51,25 +51,6 @@ function publicData(json: string): Record<string, unknown> {
   const data = parse(json) as Record<string, unknown>;
   if (data.kind === "stage") delete data.request_image;
   return data;
-}
-
-export function persistStagedImageRequest(
-  database: DatabaseSync,
-  gameId: string,
-  turnId: number,
-): void {
-  const row = database
-    .prepare(
-      "SELECT public_json FROM turn_events WHERE turn_id = ? AND kind = 'stage'",
-    )
-    .get(turnId);
-  if (row === undefined || row.public_json === null) return;
-  const stage = parse(text(row.public_json)) as Extract<
-    StageEvent,
-    { kind: "stage" }
-  >;
-  if (stage.request_image !== null)
-    persistImageRequest(database, gameId, turnId, stage.request_image);
 }
 
 export function appendPrivateEvent(
@@ -114,15 +95,21 @@ export function publishTerminal(database: DatabaseSync, turnId: number): void {
     .run(turnId, event.kind, stringify(publicData), Date.now());
 }
 
-function persistImageRequest(
+export function recordArtRequest(
   database: DatabaseSync,
-  gameId: string,
   turnId: number,
-  request: ImageRequest,
-): void {
+  event: StageEvent,
+) {
+  const request: ImageRequest | null =
+    event.kind === "portrait"
+      ? { kind: "hero", name: event.name, look: event.look }
+      : event.kind === "stage"
+        ? event.request_image
+        : null;
+  if (!request) return;
   database
     .prepare(
-      "INSERT OR IGNORE INTO image_requests(game_id, turn_id, request_json) VALUES (?, ?, ?)",
+      "INSERT OR IGNORE INTO image_requests(game_id, turn_id, request_json) SELECT game_id, id, ? FROM turns WHERE id = ?",
     )
-    .run(gameId, turnId, stringify(request));
+    .run(stringify(request), turnId);
 }

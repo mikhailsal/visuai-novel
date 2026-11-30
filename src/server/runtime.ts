@@ -12,7 +12,8 @@ import {
 import { StoryStore, type PublicEvent } from "../store/index.js";
 import { StoryEngine } from "../engine/index.js";
 import { scenePictures } from "../artist/jobs.js";
-import { Gallery, type Scene } from "../artist/index.js";
+import { recordArtRequest } from "../store/event-rows.js";
+import { Gallery } from "../artist/index.js";
 import { codexRenderer, type Renderer } from "../artist/render.js";
 import {
   applyRequests,
@@ -23,6 +24,7 @@ import {
   worldContext,
   type Run,
 } from "./files.js";
+import { stageScene, previousView, mentionedPortraits } from "./scene-art.js";
 import { HttpError, type Body, type Application } from "./http.js";
 import type { Staging } from "../staging/index.js";
 
@@ -41,6 +43,7 @@ interface Play {
   files: ReturnType<typeof locations>;
   projected: number;
   artEvent: number;
+  mentionedPortraits: Set<string>;
   gallery: Gallery;
   store: StoryStore;
   engine: StoryEngine;
@@ -127,17 +130,38 @@ export class Runtime implements Application {
       atomicJson(files.story, story);
     }
     this.step = "Первая сцена";
+    this.openGame(run, world, story, files);
+  }
+
+  private openGame(run: Run, world: World, story: Story, files: Play["files"]) {
     const store = new StoryStore(files.db);
     try {
       const ctx = worldContext(run, world, story, this.tags);
       if (!store.database.prepare("SELECT 1 FROM games WHERE id=?").get(run.id))
         store.createGame(run.id, run.turnLimit, ctx);
-      const engine = new StoryEngine(store, this.stage, this.abort.signal);
+      const engine = new StoryEngine(
+        store,
+        this.stage,
+        this.abort.signal,
+        (id, turn) => {
+          const play = this.play;
+          if (play?.run.id === id)
+            this.syncArtwork(play, engine.readEvents(id, 0, turn));
+        },
+      );
+      const game = store.getGame(run.id);
+      // Earlier versions registered a stage's image request only at the end of the turn.
+      if (
+        game.currentTurnId !== null &&
+        ["retry", "staging"].includes(game.phase)
+      ) {
+        for (const event of store.getStageEvents(game.currentTurnId))
+          recordArtRequest(store.database, game.currentTurnId, event);
+      }
       const requests = store.getImageRequests(run.id);
       const priority = applyRequests(world, requests);
       if (priority.length) atomicJson(files.world, world);
       store.updateWorld(run.id, worldContext(run, world, story, this.tags));
-      const game = store.getGame(run.id);
       const currentTurn =
         game.currentTurnId === null
           ? undefined
@@ -166,6 +190,7 @@ export class Runtime implements Application {
         files,
         projected: requests.length,
         artEvent: 0,
+        mentionedPortraits: new Set(mentionedPortraits(requests)),
       };
       if (game.phase === "new") engine.startOpening(run.id);
       if (game.phase === "staging") engine.resume(run.id);
@@ -180,7 +205,10 @@ export class Runtime implements Application {
     const requests = p.store.getImageRequests(p.run.id);
     if (p.projected === requests.length) return;
     const next = structuredClone(p.world);
-    const priority = applyRequests(next, requests.slice(p.projected));
+    const added = requests.slice(p.projected);
+    for (const file of mentionedPortraits(added))
+      p.mentionedPortraits.add(file);
+    const priority = applyRequests(next, added);
     if (priority.length) {
       atomicJson(p.files.world, next);
       p.store.updateWorld(
@@ -188,9 +216,21 @@ export class Runtime implements Application {
         worldContext(p.run, next, p.story, this.tags),
       );
       p.world = next;
-      p.gallery.update(next, priority);
     }
     p.projected = requests.length;
+  }
+
+  private syncArtwork(p: Play, events: PublicEvent[]) {
+    const projected = p.projected;
+    this.syncWorld(p);
+    const last = events.at(-1)?.id ?? 0;
+    if (p.artEvent === last && p.projected === projected) return;
+    p.gallery.update(
+      p.world,
+      [...scenePictures(events), ...p.mentionedPortraits],
+      stageScene(events),
+    );
+    p.artEvent = last;
   }
 
   events(after: number) {
@@ -217,7 +257,6 @@ export class Runtime implements Application {
         cursor: null,
         art: noArt,
       };
-    this.syncWorld(p);
     const game = p.store.getGame(p.run.id);
     const turn =
       game.currentTurnId === null
@@ -231,12 +270,17 @@ export class Runtime implements Application {
       index === -1
         ? null
         : { turn, index, outcome: rows[index]?.data.kind === "end" };
-    const eventId = events.at(-1)?.id ?? 0;
-    if (p.artEvent !== eventId) {
-      p.gallery.update(p.world, scenePictures(events), stageScene(events));
-      p.artEvent = eventId;
-    }
-    const art = p.gallery.describe();
+    this.syncArtwork(p, events);
+    const previousStage =
+      turn > 1
+        ? p.engine
+            .readEvents(p.run.id, 0, turn - 1)
+            .find((e) => e.data.kind === "stage")
+        : undefined;
+    const art = {
+      ...p.gallery.describe(),
+      previousScene: previousView(p.gallery, previousStage),
+    };
     const awaitingOpening =
       turn <= 1 &&
       game.phase !== "retry" &&
@@ -250,12 +294,7 @@ export class Runtime implements Application {
           : this.step,
       turn,
       events,
-      previousStage:
-        turn > 1
-          ? p.engine
-              .readEvents(p.run.id, 0, turn - 1)
-              .find((e) => e.data.kind === "stage")
-          : undefined,
+      previousStage,
       cursor,
       art,
       openPromises: p.store.getOpenPromises(p.run.id).length,
@@ -403,19 +442,6 @@ export class Runtime implements Application {
     this.play?.store.close();
     this.lease.close();
   }
-}
-
-function stageScene(events: PublicEvent[]): Scene | undefined {
-  const stage = events.findLast((event) => event.data.kind === "stage")?.data;
-  if (
-    !stage ||
-    typeof stage.background !== "string" ||
-    typeof stage.time !== "string" ||
-    !Array.isArray(stage.cast) ||
-    !stage.cast.every((name) => typeof name === "string")
-  )
-    return undefined;
-  return { place: stage.background, time: stage.time, cast: stage.cast };
 }
 
 function playerInput(body: Body, events: PublicEvent[]) {

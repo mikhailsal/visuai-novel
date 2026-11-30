@@ -34,6 +34,7 @@ export class StoryEngine {
     readonly store: StoryStore,
     private readonly staging: Staging,
     private readonly signal?: AbortSignal,
+    private readonly onArtwork?: (gameId: string, turn: number) => void,
   ) {}
 
   startOpening(gameId: string): Submitted {
@@ -196,6 +197,14 @@ export class StoryEngine {
       if (keepExistingDialogue && event.kind === "line") continue;
       accept(state, event, turn.number, game.totalTurns);
       this.store.appendStageEvent(turn.id, event);
+      if (event.kind === "stage" || event.kind === "portrait") {
+        try {
+          this.onArtwork?.(turn.gameId, turn.number);
+        } catch (error) {
+          // The committed scene remains readable; the next state poll retries projection.
+          console.error("Scene illustrations:", messageFor(error));
+        }
+      }
     }
   }
 
@@ -283,6 +292,11 @@ function accept(
     return;
   }
   if (!state.stage) throw new Error("A scene must start with a stage event.");
+  if (event.kind === "portrait") {
+    if (state.terminal !== null)
+      throw new Error("Portraits must precede the scene ending.");
+    return;
+  }
   if (event.kind === "line") {
     if (state.terminal !== null)
       throw new Error("Lines must precede the scene ending.");
