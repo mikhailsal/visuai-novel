@@ -1,4 +1,4 @@
-/* global Image, document */
+/* global Image, document, matchMedia */
 
 const times = {
   dawn: "Рассвет",
@@ -82,6 +82,52 @@ function makePortrait(name) {
   return { slot, show, pose: "neutral" };
 }
 
+function arrangeCast(container, cast, names) {
+  const animate =
+    container.offsetWidth > 0 &&
+    !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const bounds = new Map();
+  for (const [name, { slot }] of cast) {
+    const rect = animate && slot.getBoundingClientRect();
+    if (names.includes(name)) {
+      if (rect) bounds.set(name, rect);
+      continue;
+    }
+    cast.delete(name);
+    if (!rect) {
+      slot.remove();
+      continue;
+    }
+    // Take the departing figure out of the cast layout before moving its neighbours.
+    slot.classList.add("departing");
+    slot.style.left = rect.left - container.getBoundingClientRect().left + "px";
+    slot.style.width = rect.width + "px";
+    container.after(slot);
+    slot
+      .animate([{ opacity: 1 }, { opacity: 0 }], {
+        duration: 240,
+        fill: "forwards",
+      })
+      .finished.then(() => slot.remove());
+  }
+  names.forEach((name, index) => {
+    if (!cast.has(name)) cast.set(name, makePortrait(name));
+    const { slot } = cast.get(name);
+    if (container.children[index] !== slot)
+      container.insertBefore(slot, container.children[index] || null);
+  });
+  if (!animate) return;
+  for (const [name, { slot }] of cast) {
+    const before = bounds.get(name);
+    const dx = before && before.left - slot.getBoundingClientRect().left;
+    if (dx)
+      slot.animate(
+        [{ transform: `translateX(${dx}px)` }, { transform: "none" }],
+        { duration: 360, easing: "ease-out" },
+      );
+  }
+}
+
 export function createArtwork({ el, game }) {
   const backdrop = decodedLayer(el.backdrop, dissolve);
   const cast = new Map();
@@ -121,20 +167,17 @@ export function createArtwork({ el, game }) {
       sceneBackground(art, stage) ||
         (previous && sceneBackground(art, previous)),
     );
-    const names = stage.cast || [];
-    for (const [name, { slot }] of cast) {
-      if (!names.includes(name)) {
-        slot.remove();
-        cast.delete(name);
-      }
+    if (stage !== previousStage) {
+      const names = stage.cast || [];
+      if (
+        names.length !== cast.size ||
+        names.some(
+          (name, index) => cast.get(name)?.slot !== el.cast.children[index],
+        )
+      )
+        arrangeCast(el.cast, cast, names);
+      for (const portrait of cast.values()) portrait.pose = "neutral";
     }
-    names.forEach((name, index) => {
-      if (!cast.has(name)) cast.set(name, makePortrait(name));
-      const portrait = cast.get(name);
-      if (stage !== previousStage) portrait.pose = "neutral";
-      if (el.cast.children[index] !== portrait.slot)
-        el.cast.insertBefore(portrait.slot, el.cast.children[index] || null);
-    });
     previousStage = stage;
     return Promise.all([background, expression()]);
   };
