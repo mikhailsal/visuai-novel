@@ -1,5 +1,6 @@
 import { getSession, saveSession } from "./saved-session.js";
 import { saveFact, seedStoryFacts } from "./story-facts.js";
+import { castAfterCard } from "../page/cast.js";
 import type { DatabaseSync } from "node:sqlite";
 import { openDatabase, transaction } from "./database.js";
 import {
@@ -132,7 +133,7 @@ export class StoryStore {
           gameId,
           turn.id,
           choice,
-          this.castForTurn(parent.id),
+          this.decisionWitnesses(parent.id),
         );
       if (input.kind === "typed")
         this.appendPublic(turn.id, "player", {
@@ -367,6 +368,16 @@ export class StoryStore {
     );
   }
 
+  private decisionWitnesses(turnId: number): string[] {
+    const roster = this.castForTurn(turnId);
+    const lines = this.getStageEvents(turnId).filter((e) => e.kind === "line");
+    if (!lines.some((line) => line.cast !== undefined)) return roster;
+    return lines.reduce<string[]>(
+      (cast, line) => castAfterCard(cast, roster, line),
+      [],
+    );
+  }
+
   private castForTurn(turnId: number): string[] {
     const row = this.database
       .prepare(
@@ -401,7 +412,7 @@ export class StoryStore {
     const currentWitnesses = this.castForTurn(turnId);
     const typedWitnesses =
       turn.input.kind === "typed" && turn.parentTurnId !== null
-        ? this.castForTurn(turn.parentTurnId)
+        ? this.decisionWitnesses(turn.parentTurnId)
         : currentWitnesses;
     for (const fact of facts)
       saveFact(this.database, turn.gameId, turnId, fact, currentWitnesses);

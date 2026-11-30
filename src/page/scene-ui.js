@@ -1,13 +1,15 @@
 /* global document, window */
 import { createArtwork } from "./artwork.js";
+import { revealCardCast } from "./cast.js";
 import { displayedTurn } from "./replay.js";
 
 export function createSceneUi(deps) {
   const art = createArtwork(deps);
   return {
     outcome: createOutcome(deps),
-    showLine: createLineReader(deps, art.expression),
+    showLine: createLineReader(deps, art.render),
     stage: createStage(deps, art.render),
+    renderArtwork: art.render,
     updateState: (state) => updateState(deps, art.render, state),
   };
 }
@@ -82,6 +84,7 @@ function createStage({ el, enabled, game, music }, render) {
   return (event, keepLines = false) => {
     game.turn = event.turn;
     game.stage = { ...event.data, turn: event.turn };
+    game.visibleCast = [];
     el.turnLabel.textContent = turnLabel(event.turn, game.state?.turnLimit);
     if (!keepLines) {
       game.lines = [];
@@ -101,10 +104,11 @@ function createStage({ el, enabled, game, music }, render) {
   };
 }
 
-function createLineReader({ el, game, saveCursor, timing }, expression) {
+function createLineReader({ el, game, saveCursor, timing }, render) {
   return (line) => {
     game.awaitingContent = false;
     game.current = line;
+    revealCardCast(game, line.data);
     el.speaker.textContent = line.data.speaker || "Рассказчик";
     el.line.textContent = line.data.text;
     el.advanceHint.hidden = false;
@@ -112,7 +116,7 @@ function createLineReader({ el, game, saveCursor, timing }, expression) {
       ? "Коснитесь, чтобы продолжить"
       : "Пробел или клик — дальше";
     el.waiting.hidden = true;
-    expression();
+    render();
     saveCursor(false);
     if (line.data.kind === "reaction" && game.reactionAt !== null) {
       timing("reaction", performance.now() - game.reactionAt);

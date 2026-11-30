@@ -11,12 +11,7 @@ import {
   shouldRevealActions,
   shouldWaitForNextScene,
 } from "/page/replay.js";
-import {
-  connect,
-  readingProgress,
-  reconcileAction,
-  restoreScene,
-} from "/page/replay-player.js";
+import * as replayPlayer from "/page/replay-player.js";
 
 const el = elements();
 const game = {
@@ -40,7 +35,7 @@ const game = {
   turn: 0,
 };
 const music = new MusicPlayer();
-const { saveCursor, timing } = readingProgress(game, api);
+const { saveCursor, timing } = replayPlayer.readingProgress(game, api);
 
 function api(path, options = {}) {
   return fetch(path, {
@@ -279,7 +274,7 @@ function accept(event) {
   }
 }
 function connectEvents() {
-  connect(game, accept, problem);
+  replayPlayer.connect(game, accept, problem);
   game.source.onerror = () => {
     if (game.awaitingContent) el.waiting.hidden = false;
   };
@@ -295,6 +290,7 @@ async function refresh() {
       game.current = null;
       game.lines = [];
       game.stage = null;
+      game.visibleCast = [];
       game.source = null;
       game.pendingAction = null;
       game.failedTurn = null;
@@ -327,7 +323,7 @@ async function refresh() {
     }
     setStartBusy();
     const events = (state.events || []).sort((a, b) => idOf(a) - idOf(b));
-    reconcileAction(game, state, problem, clearProblem);
+    replayPlayer.reconcileAction(game, state, problem, clearProblem);
     if (state.phase !== "playing" || game.gate) return;
     if (game.restoredGameId !== state.gameId) {
       game.restoredGameId = state.gameId;
@@ -335,7 +331,7 @@ async function refresh() {
         events.find((e) => e.data.kind === "player")?.data.text,
         state.turn,
       );
-      restoreScene(game, state, stage, showLine, outcome, accept);
+      replayPlayer.restoreScene(game, state, sceneUi, accept);
       revealActionsAtFinalLine();
       connectEvents();
     } else {
@@ -350,16 +346,18 @@ function selectMusic(labels) {
   if (selected === null) music.silence();
   if (selected) void music.select(selected.url);
 }
-const { outcome, stage, showLine, updateState } = createSceneUi({
+const sceneUi = createSceneUi({
   el,
   enabled,
   game,
   music: { cue: (kind) => music.cue(kind), selectLabels: selectMusic },
   problem,
+  requestPortraitRetry: replayPlayer.portraitRetry(api, game),
   saveCursor,
   status,
   timing,
 });
+const { outcome, stage, showLine, updateState } = sceneUi;
 function toggleMusic() {
   game.muted = !game.muted;
   if (game.muted) music.disable();
@@ -382,7 +380,7 @@ el.enterButton.addEventListener("click", () => {
   el.game.hidden = false;
   if (game.muted) toggleMusic();
   game.restoredGameId = game.state.gameId;
-  restoreScene(game, game.state, stage, showLine, outcome, accept);
+  replayPlayer.restoreScene(game, game.state, sceneUi, accept);
   revealActionsAtFinalLine();
   connectEvents();
 });

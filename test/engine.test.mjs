@@ -153,7 +153,13 @@ test("typed promises keep the visible parent cast without inventing recipients",
   const fixture = await createFixture(
     t,
     [
-      openingWithoutEffects(),
+      [
+        stage(["Вера", "Семён"]),
+        { ...line("Семён", "Я пойду."), cast: ["Вера", "Семён"] },
+        { ...line("Рассказчик", "Семён вышел."), cast: ["Вера"] },
+        choicesWithoutEffects(),
+        memory(),
+      ],
       [
         stage(["Семён"]),
         line("Семён", "Мы уже в другом месте."),
@@ -332,9 +338,6 @@ function choicesWithoutEffects() {
       effects: { facts: [], promises: [] },
     })),
   };
-}
-function openingWithoutEffects() {
-  return [stage(), line("Вера", "Я здесь."), choicesWithoutEffects(), memory()];
 }
 function ending() {
   return [

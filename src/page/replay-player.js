@@ -9,6 +9,7 @@ import {
   replayAfter,
   shouldRevealActions,
 } from "./replay.js";
+import { revealCardCast } from "./cast.js";
 
 const readable = (event) =>
   ["line", "reaction", "end"].includes(event.data.kind);
@@ -31,7 +32,23 @@ export function connect(game, accept, problem) {
 }
 
 // Restore from the same atomic snapshot as the reading position, then subscribe after its last event.
-export function restoreScene(game, state, stage, showLine, outcome, accept) {
+export function restoreScene(
+  game,
+  state,
+  sceneUi,
+  acceptOrShowLine,
+  ...legacyCallbacks
+) {
+  const legacy = typeof sceneUi === "function";
+  const { stage, showLine, renderArtwork, outcome } = legacy
+    ? {
+        stage: sceneUi,
+        showLine: acceptOrShowLine,
+        renderArtwork: () => {},
+        outcome: legacyCallbacks[0],
+      }
+    : sceneUi;
+  const accept = legacy ? legacyCallbacks[1] : acceptOrShowLine;
   const events = state.events || [];
   const rows = events.filter(readable);
   const current = rows[state.cursor?.index ?? 0];
@@ -41,7 +58,11 @@ export function restoreScene(game, state, stage, showLine, outcome, accept) {
   game.choicesTurn = null;
   game.outcome = null;
   if (!current) {
-    if (state.previousStage) stage(state.previousStage);
+    if (state.previousStage) {
+      stage(state.previousStage);
+      game.visibleCast = state.previousCast ?? [];
+      renderArtwork();
+    }
     events.forEach((event) => accept(event));
     return;
   }
@@ -53,6 +74,12 @@ export function restoreScene(game, state, stage, showLine, outcome, accept) {
   const reaction = current.data.kind === "reaction";
   const visible = reaction ? state.previousStage : scene;
   if (visible) stage(visible);
+  if (reaction) game.visibleCast = state.previousCast ?? [];
+  const sceneRows = reaction
+    ? rows
+    : rows.filter((event) => event.data.kind !== "reaction");
+  const prefix = sceneRows.slice(0, sceneRows.indexOf(current));
+  for (const event of prefix) revealCardCast(game, event.data);
   if (reaction) game.pendingStage = scene;
   const after = rows.slice(rows.indexOf(current) + 1);
   game.lines = after.filter((e) => e.data.kind !== "end");
@@ -61,6 +88,7 @@ export function restoreScene(game, state, stage, showLine, outcome, accept) {
   game.choicesTurn = terminal?.data.kind === "choices" ? terminal.turn : null;
   game.outcome = terminal?.data.outcome ?? null;
   if (current.data.kind === "end") {
+    renderArtwork();
     game.current = current;
     outcome();
   } else {
@@ -122,4 +150,17 @@ export function readingProgress(game, api) {
     }).catch(() => {});
   }
   return { saveCursor, timing };
+}
+
+export function portraitRetry(api, game) {
+  return (hero) =>
+    api("/api/portrait-retry", {
+      method: "POST",
+      body: JSON.stringify({
+        gameId: game.state?.gameId,
+        turn: game.current?.turn,
+        cardId: game.current?.id,
+        hero,
+      }),
+    });
 }

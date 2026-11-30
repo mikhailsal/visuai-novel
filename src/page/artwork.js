@@ -78,9 +78,10 @@ function dissolve(previous, next) {
   });
 }
 
-function makePortrait(name) {
+function makePortrait(name, requestRetry, isVisible = () => true) {
   const slot = document.createElement("div");
   slot.className = "portrait";
+  slot.dataset.castName = name;
   const image = new Image();
   image.alt = name;
   image.className = "hero";
@@ -88,39 +89,68 @@ function makePortrait(name) {
   const placeholder = document.createElement("div");
   placeholder.className = "portrait-status";
   placeholder.hidden = true;
-  placeholder.setAttribute("role", "status");
   const caption = document.createElement("strong");
   caption.textContent = name;
   const detail = document.createElement("span");
+  detail.setAttribute("role", "status");
   placeholder.append(caption, detail);
+  const retry = document.createElement("button");
+  retry.type = "button";
+  retry.className = "portrait-retry";
+  retry.textContent = "Попробовать ещё раз";
+  retry.hidden = true;
+  retry.addEventListener("click", () => {
+    if (!isVisible() || retry.disabled) return;
+    retry.disabled = true;
+    retry.hidden = true;
+    detail.textContent = "Пробуем ещё раз…";
+    void requestRetry(name).catch(() => {
+      if (!isVisible()) return;
+      retry.disabled = false;
+      retry.hidden = false;
+      detail.textContent = "Портрет пока не удалось получить";
+    });
+  });
+  placeholder.append(retry);
   slot.append(placeholder);
   let painted = false;
-  const describe = (status) => {
+  const describe = (status, retryable = true) => {
     if (painted) return;
     placeholder.hidden = false;
     const unavailable = status === "unavailable";
-    const message = unavailable ? "Портрет недоступен" : "Портрет проявляется…";
+    const message = unavailable
+      ? "Портрет пока не удалось получить"
+      : status === "disabled"
+        ? "Портреты отключены"
+        : status === "retrying"
+          ? "Портрет не получился, пробуем ещё…"
+          : "Портрет проявляется…";
     if (detail.textContent !== message) detail.textContent = message;
     placeholder.classList.toggle("unavailable", unavailable);
+    retry.hidden = !unavailable || !retryable;
+    retry.disabled = false;
   };
   const load = decodedLayer(
     image,
     (old, next, framing) => {
+      if (!isVisible()) return;
       painted = true;
       placeholder.hidden = true;
       next.dataset.framing = framing || "legacy-full-body";
       dissolve(old, next);
     },
-    () => describe("unavailable"),
+    () => {
+      if (isVisible()) describe("unavailable", false);
+    },
   );
   const show = (url, framing, status) => {
-    describe(status);
+    if (isVisible()) describe(status);
     return load(url, framing);
   };
   return { slot, show, pose: "neutral" };
 }
 
-function arrangeCast(container, cast, names) {
+function arrangeCast(container, cast, names, createPortrait = makePortrait) {
   const animate =
     container.offsetWidth > 0 &&
     !matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -132,6 +162,7 @@ function arrangeCast(container, cast, names) {
       continue;
     }
     cast.delete(name);
+    slot.querySelector(".portrait-status").hidden = true;
     if (!rect) {
       slot.remove();
       continue;
@@ -149,7 +180,11 @@ function arrangeCast(container, cast, names) {
       .finished.then(() => slot.remove());
   }
   names.forEach((name, index) => {
-    if (!cast.has(name)) cast.set(name, makePortrait(name));
+    for (const departing of container.parentElement?.querySelectorAll(
+      ".portrait.departing",
+    ) || [])
+      if (departing.dataset.castName === name) departing.remove();
+    if (!cast.has(name)) cast.set(name, createPortrait(name));
     const { slot } = cast.get(name);
     if (container.children[index] !== slot)
       container.insertBefore(slot, container.children[index] || null);
@@ -166,7 +201,15 @@ function arrangeCast(container, cast, names) {
   }
 }
 
-export function createArtwork({ el, game }) {
+function clearCast(container, cast) {
+  cast.clear();
+  container.replaceChildren();
+  container.parentElement
+    ?.querySelectorAll(".portrait.departing")
+    .forEach((portrait) => portrait.remove());
+}
+
+export function createArtwork({ el, game, requestPortraitRetry }) {
   const backdrop = decodedLayer(el.backdrop, dissolve);
   const cast = new Map();
   const expression = () => {
@@ -206,19 +249,30 @@ export function createArtwork({ el, game }) {
       sceneBackground(art, stage) ||
         (previous && sceneBackground(art, previous)),
     );
-    if (stage !== previousStage) {
-      const names = stage.cast || [];
-      if (
-        names.length !== cast.size ||
-        names.some(
-          (name, index) => cast.get(name)?.slot !== el.cast.children[index],
-        )
+    const names = game.visibleCast || [];
+    const stageChanged = stage !== previousStage;
+    if (stageChanged && names.length === 0) clearCast(el.cast, cast);
+    if (
+      names.length !== cast.size ||
+      names.some(
+        (name, index) => cast.get(name)?.slot !== el.cast.children[index],
       )
-        arrangeCast(el.cast, cast, names);
+    ) {
+      arrangeCast(el.cast, cast, names, (name) => {
+        let portrait;
+        portrait = makePortrait(
+          name,
+          requestPortraitRetry,
+          () => cast.get(name) === portrait,
+        );
+        return portrait;
+      });
+    }
+    if (stageChanged) {
       for (const portrait of cast.values()) portrait.pose = "neutral";
     }
     previousStage = stage;
     return Promise.all([background, expression()]);
   };
-  return { expression, render };
+  return { render };
 }

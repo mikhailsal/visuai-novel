@@ -363,6 +363,68 @@ test("artist outage stops after three failed batches", async (t) => {
   assert.equal(calls, 6);
   assert.equal(gallery.describe().failed, 2);
 });
+test("a failed visible portrait reports retrying during automatic backoff", async (t) => {
+  const dir = await directory(t);
+  const gallery = new Gallery(
+    dir,
+    world(),
+    opening,
+    async () => {
+      throw Error("quota");
+    },
+    true,
+    60_000,
+  );
+  t.after(() => gallery.close());
+  await until(() => gallery.describe().failed > 0);
+  assert.equal(gallery.describe().portraitStatus["Вера"], "retrying");
+});
+test("disabled art never offers a retryable portrait status", async (t) => {
+  const dir = await directory(t);
+  const gallery = new Gallery(
+    dir,
+    world(),
+    opening,
+    async () => {
+      assert.fail("disabled art should not render");
+    },
+    false,
+  );
+  t.after(() => gallery.close());
+  assert.equal(gallery.describe().portraitStatus["Вера"], "disabled");
+  assert.equal(gallery.retryPortrait("Вера"), false);
+});
+test("an exhausted visible portrait can retry once without restarting the queue", async (t) => {
+  const dir = await directory(t);
+  let calls = 0;
+  let release;
+  const gallery = new Gallery(
+    dir,
+    world(),
+    opening,
+    async (job) => {
+      calls += 1;
+      if (calls <= 6) throw Error("quota");
+      assert.equal(job.kind, "hero");
+      return new Promise((resolve) => {
+        release = () => resolve(Buffer.from("RIFFxxxxWEBPfixture"));
+      });
+    },
+    true,
+    1,
+  );
+  t.after(() => gallery.close());
+  await until(() => calls === 6);
+  assert.equal(gallery.describe().portraitStatus["Вера"], "unavailable");
+  assert.equal(gallery.retryPortrait("Вера"), true);
+  await until(() => typeof release === "function");
+  assert.equal(gallery.describe().portraitStatus["Вера"], "retrying");
+  assert.equal(gallery.retryPortrait("Вера"), false);
+  release();
+  await until(() => gallery.describe().portraitStatus["Вера"] === "ready");
+  await delay(25);
+  assert.equal(calls, 7);
+});
 test("closing a gallery aborts active renders", async (t) => {
   const dir = await directory(t);
   let started = 0;

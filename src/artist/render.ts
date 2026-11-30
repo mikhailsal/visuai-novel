@@ -78,24 +78,53 @@ async function callCodex(
   return join(dir, name.name);
 }
 
-async function sprite(source: string, green: boolean) {
+export async function portraitSprite(source: string | Buffer, green = false) {
   const { data, info } = await sharp(source)
     .toColourspace("srgb")
     .ensureAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true });
-  let clear = 0;
-  for (let i = 0; i < data.length; i += 4) {
-    if (
-      green &&
-      (data[i + 1] ?? 0) > 90 &&
-      (data[i + 1] ?? 0) > 1.4 * Math.max(data[i] ?? 0, data[i + 2] ?? 0)
-    )
-      data[i + 3] = 0;
-    if ((data[i + 3] ?? 255) < 10) clear++;
+  let foreground = 0;
+  let edgeClear = 0;
+  let minX = info.width;
+  let minY = info.height;
+  let maxX = -1;
+  let maxY = -1;
+  for (let y = 0; y < info.height; y += 1) {
+    for (let x = 0; x < info.width; x += 1) {
+      const i = (y * info.width + x) * 4;
+      if (
+        green &&
+        (data[i + 1] ?? 0) > 90 &&
+        (data[i + 1] ?? 0) > 1.4 * Math.max(data[i] ?? 0, data[i + 2] ?? 0)
+      )
+        data[i + 3] = 0;
+      const clear = (data[i + 3] ?? 255) < 10;
+      if (clear) {
+        if (x === 0 || y === 0 || x === info.width - 1 || y === info.height - 1)
+          edgeClear++;
+        continue;
+      }
+      foreground++;
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x);
+      maxY = Math.max(maxY, y);
+    }
   }
-  const fraction = clear / (info.width * info.height);
-  if (fraction < 0.4 || fraction > 0.9) return undefined;
+  const pixels = info.width * info.height;
+  const perimeter = 2 * (info.width + info.height) - 4;
+  const boundsArea = (maxX - minX + 1) * (maxY - minY + 1);
+  // A waist-up figure may fill most of the canvas. Check that the background
+  // reaches the perimeter and cuts into the figure's bounds: padding around
+  // an opaque rectangular picture does not make it a cutout.
+  if (
+    foreground < pixels * 0.1 ||
+    pixels - foreground < pixels * 0.06 ||
+    edgeClear < Math.max(4, perimeter * 0.01) ||
+    boundsArea - foreground < boundsArea * 0.01
+  )
+    return undefined;
   return sharp(data, { raw: info })
     .resize({ height: 1100, withoutEnlargement: true })
     .webp({ quality: 88 })
@@ -147,7 +176,7 @@ export function codexRenderer(cwd: string, appSignal?: AbortSignal): Renderer {
           : "Real transparent background. ") +
         description;
       const file = await callCodex(prompt, cwd, ref, signal);
-      const result = await sprite(file, green);
+      const result = await portraitSprite(file, green);
       if (result) return result;
     }
     throw new Error("Invalid sprite transparency");

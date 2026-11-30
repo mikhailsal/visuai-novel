@@ -9,6 +9,7 @@ import {
   rememberAction,
   replayAfter,
 } from "../src/page/replay.js";
+import { castAfterCard, revealCardCast } from "../src/page/cast.js";
 
 function storage() {
   const values = new Map();
@@ -65,6 +66,20 @@ test("the durable action retains the exact idempotency payload for recovery", ()
   assert.deepEqual(pendingAction(session, "depot", 3), action);
 });
 
+test("card casts are absolute, while legacy cards reveal only roster speakers", () => {
+  const visible = ["Ада"];
+  const roster = ["Ада", "Борис"];
+  assert.deepEqual(castAfterCard(visible, roster, { cast: [] }), []);
+  assert.deepEqual(castAfterCard(visible, roster, { speaker: "Борис" }), [
+    "Ада",
+    "Борис",
+  ]);
+  assert.deepEqual(castAfterCard(visible, roster, { speaker: "Вера" }), [
+    "Ада",
+  ]);
+  assert.deepEqual(visible, ["Ада"]);
+});
+
 test("read cursor indexes all readable events, including child-turn reactions", () => {
   const events = [
     { id: 1, turn: 1, data: { kind: "stage" } },
@@ -101,9 +116,12 @@ test("reloading a saved child-turn reaction restores its old stage and retains t
   restoreScene(
     game,
     state,
-    (event) => seen.push(event.id),
-    (event) => seen.push(event.id),
-    assert.fail,
+    {
+      stage: (event) => seen.push(event.id),
+      showLine: (event) => seen.push(event.id),
+      renderArtwork: () => {},
+      outcome: assert.fail,
+    },
     assert.fail,
   );
   assert.deepEqual(seen, [1, 21]);
@@ -114,6 +132,122 @@ test("reloading a saved child-turn reaction restores its old stage and retains t
   assert.equal(game.pendingStage.id, 22);
   assert.equal(game.outcome, "Home.");
   assert.equal(replayAfter([...game.eventRows.values()]), 25);
+});
+
+test("restoring an ending replays only its read cards to reconstruct the visible cast", async () => {
+  const { restoreScene } = await import("../src/page/replay-player.js");
+  const events = [
+    { id: 1, turn: 3, data: { kind: "stage", cast: ["Ада", "Борис"] } },
+    { id: 2, turn: 3, data: { kind: "line", cast: ["Ада"] } },
+    { id: 3, turn: 3, data: { kind: "line", cast: [] } },
+    { id: 4, turn: 3, data: { kind: "line", speaker: "Борис" } },
+    { id: 5, turn: 3, data: { kind: "end", outcome: "Home." } },
+  ];
+  const game = { events: new Set(), eventRows: new Map() };
+  const rendered = [];
+  restoreScene(
+    game,
+    { events, cursor: { index: 3, turn: 3 } },
+    {
+      stage: (event) => {
+        game.stage = event.data;
+        game.visibleCast = [];
+      },
+      showLine: (event) => revealCardCast(game, event.data),
+      renderArtwork: () => rendered.push(game.visibleCast),
+      outcome: () => {},
+    },
+    assert.fail,
+  );
+  assert.deepEqual(rendered, [["Борис"]]);
+  assert.deepEqual(game.visibleCast, ["Борис"]);
+});
+
+test("a restored reaction starts from the last visible cast of the prior stage", async () => {
+  const { restoreScene } = await import("../src/page/replay-player.js");
+  const previousStage = {
+    id: 1,
+    turn: 2,
+    data: { kind: "stage", cast: ["Ада", "Борис"] },
+  };
+  const reaction = {
+    id: 2,
+    turn: 3,
+    data: { kind: "reaction", speaker: "Борис" },
+  };
+  const game = { events: new Set(), eventRows: new Map() };
+  restoreScene(
+    game,
+    {
+      previousStage,
+      previousCast: ["Ада"],
+      events: [reaction],
+      cursor: { index: 0, turn: 3 },
+    },
+    {
+      stage: (event) => {
+        game.stage = event.data;
+        game.visibleCast = [];
+      },
+      showLine: (event) => revealCardCast(game, event.data),
+      renderArtwork: assert.fail,
+      outcome: assert.fail,
+    },
+    assert.fail,
+  );
+  assert.deepEqual(game.visibleCast, ["Ада", "Борис"]);
+});
+
+test("restoring between turns retains only the prior stage's visible cast", async () => {
+  const { restoreScene } = await import("../src/page/replay-player.js");
+  const previousStage = {
+    id: 1,
+    turn: 2,
+    data: { kind: "stage", cast: ["Ада", "Борис"] },
+  };
+  const game = { events: new Set(), eventRows: new Map() };
+  const rendered = [];
+  restoreScene(
+    game,
+    { previousStage, previousCast: ["Ада"], events: [] },
+    {
+      stage: (event) => {
+        game.stage = event.data;
+        game.visibleCast = [];
+      },
+      showLine: assert.fail,
+      renderArtwork: () => rendered.push(game.visibleCast),
+      outcome: assert.fail,
+    },
+    assert.fail,
+  );
+  assert.deepEqual(rendered, [["Ада"]]);
+  assert.deepEqual(game.visibleCast, ["Ада"]);
+});
+
+test("restoring a new-stage card does not replay a branch reaction from its prior stage", async () => {
+  const { restoreScene } = await import("../src/page/replay-player.js");
+  const events = [
+    { id: 1, turn: 4, data: { kind: "reaction", cast: ["Ада"] } },
+    { id: 2, turn: 4, data: { kind: "stage", cast: ["Ада", "Борис"] } },
+    { id: 3, turn: 4, data: { kind: "line", speaker: "Борис" } },
+  ];
+  const game = { events: new Set(), eventRows: new Map() };
+  restoreScene(
+    game,
+    { events, cursor: { index: 1, turn: 4 } },
+    {
+      stage: (event) => {
+        game.stage = event.data;
+        game.visibleCast = [];
+      },
+      showLine: (event) => revealCardCast(game, event.data),
+      renderArtwork: assert.fail,
+      outcome: assert.fail,
+    },
+    assert.fail,
+  );
+  assert.deepEqual(game.visibleCast, ["Борис"]);
 });
 
 test("a committed submission clears the stale delivery error and unlocks the scene", async (t) => {

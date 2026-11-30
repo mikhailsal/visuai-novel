@@ -71,6 +71,13 @@ body:has(.game:not([hidden])) {
   flex: 0 1 31%;
   height: 100%;
 }
+.portrait-status {
+  pointer-events: auto;
+}
+.portrait-retry {
+  display: block;
+  margin: 0.65rem auto 0;
+}
 .portrait.departing {
   position: absolute;
   top: 0;

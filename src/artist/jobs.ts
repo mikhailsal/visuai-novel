@@ -99,13 +99,14 @@ export function scenePictures(events: { data: Record<string, unknown> }[]) {
           variant: data.time,
         }),
       );
-      if (Array.isArray(data.cast))
-        for (const hero of data.cast) {
-          if (typeof hero === "string")
-            keys.add(
-              filename({ kind: "hero", subject: hero, variant: "neutral" }),
-            );
-        }
+    }
+    if (Array.isArray(data.cast)) {
+      for (const hero of data.cast) {
+        if (typeof hero === "string")
+          keys.add(
+            filename({ kind: "hero", subject: hero, variant: "neutral" }),
+          );
+      }
     }
     if (
       data.kind === "line" &&

@@ -25,6 +25,7 @@ import {
   type Run,
 } from "./files.js";
 import { stageScene, previousView, mentionedPortraits } from "./scene-art.js";
+import { retryVisiblePortrait } from "./portrait-retry.js";
 import { HttpError, type Body, type Application } from "./http.js";
 import type { Staging } from "../staging/index.js";
 
@@ -43,6 +44,7 @@ interface Play {
   files: ReturnType<typeof locations>;
   projected: number;
   artEvent: number;
+  artCursor: number;
   mentionedPortraits: Set<string>;
   gallery: Gallery;
   store: StoryStore;
@@ -170,7 +172,7 @@ export class Runtime implements Application {
         currentTurn === undefined
           ? []
           : engine.readEvents(run.id, 0, currentTurn);
-      const currentScene = stageScene(currentEvents);
+      const currentScene = stageScene(currentEvents, engine.readCursor(run.id));
       const gallery = new Gallery(
         files.art,
         world,
@@ -190,6 +192,7 @@ export class Runtime implements Application {
         files,
         projected: requests.length,
         artEvent: 0,
+        artCursor: 0,
         mentionedPortraits: new Set(mentionedPortraits(requests)),
       };
       if (game.phase === "new") engine.startOpening(run.id);
@@ -220,17 +223,27 @@ export class Runtime implements Application {
     p.projected = requests.length;
   }
 
-  private syncArtwork(p: Play, events: PublicEvent[]) {
+  private syncArtwork(
+    p: Play,
+    events: PublicEvent[],
+    cursor = p.engine.readCursor(p.run.id),
+  ) {
     const projected = p.projected;
     this.syncWorld(p);
     const last = events.at(-1)?.id ?? 0;
-    if (p.artEvent === last && p.projected === projected) return;
+    if (
+      p.artEvent === last &&
+      p.projected === projected &&
+      p.artCursor === cursor
+    )
+      return;
     p.gallery.update(
       p.world,
       [...scenePictures(events), ...p.mentionedPortraits],
-      stageScene(events),
+      stageScene(events, cursor),
     );
     p.artEvent = last;
+    p.artCursor = cursor;
   }
 
   events(after: number) {
@@ -263,21 +276,20 @@ export class Runtime implements Application {
         ? 0
         : p.store.getTurn(game.currentTurnId).number;
     const raw = p.engine.readEvents(p.run.id, 0, turn);
-    this.syncArtwork(p, raw);
-    const events = readPlayableEvents(p.store.database, p.run.id, 0, turn);
     const cursorId = p.engine.readCursor(p.run.id);
+    this.syncArtwork(p, raw, cursorId);
+    const events = readPlayableEvents(p.store.database, p.run.id, 0, turn);
     const rows = events.filter(readable);
     const index = rows.findIndex((e) => e.id === cursorId);
     const cursor =
       index === -1
         ? null
         : { turn, index, outcome: rows[index]?.data.kind === "end" };
-    const previousStage =
-      turn > 1
-        ? p.engine
-            .readEvents(p.run.id, 0, turn - 1)
-            .find((e) => e.data.kind === "stage")
-        : undefined;
+    const previousEvents =
+      turn > 1 ? p.engine.readEvents(p.run.id, 0, turn - 1) : [];
+    const previousStage = previousEvents.find(
+      (event) => event.data.kind === "stage",
+    );
     const art = {
       ...p.gallery.describe(),
       previousScene: previousView(p.gallery, previousStage),
@@ -296,6 +308,7 @@ export class Runtime implements Application {
       turn,
       events,
       previousStage,
+      previousCast: stageScene(previousEvents, Infinity)?.cast ?? [],
       cursor,
       art,
       openPromises: p.store.getOpenPromises(p.run.id).length,
@@ -331,24 +344,12 @@ export class Runtime implements Application {
     if (!p) throw new HttpError(409, "Подготовка ещё идёт.");
     if (body.gameId !== undefined && body.gameId !== p.run.id)
       throw new HttpError(409, "Открыта другая история.");
+    if (name === "portrait-retry")
+      return retryVisiblePortrait(this.state(), body, p.gallery);
     const turn = body.turn;
     if (typeof turn !== "number" || !Number.isSafeInteger(turn) || turn < 1)
       throw new HttpError(400, "Некорректный номер хода.");
-    if (name === "timing") {
-      if (
-        !["reaction", "pause"].includes(String(body.kind)) ||
-        typeof body.ms !== "number" ||
-        body.ms < 0 ||
-        body.ms > 86_400_000
-      )
-        throw new HttpError(400, "Некорректное время.");
-      appendFileSync(
-        p.files.journal,
-        JSON.stringify({ turn, kind: body.kind, ms: body.ms, at: Date.now() }) +
-          "\n",
-      );
-      return { ok: true };
-    }
+    if (name === "timing") return this.recordTiming(p, turn, body);
     const events = p.engine.readEvents(p.run.id, 0, turn);
     if (name === "cursor") {
       if (
@@ -376,6 +377,22 @@ export class Runtime implements Application {
       return p.engine.resume(p.run.id);
     }
     return this.action(p, turn, body, events);
+  }
+
+  private recordTiming(p: Play, turn: number, body: Body) {
+    if (
+      !["reaction", "pause"].includes(String(body.kind)) ||
+      typeof body.ms !== "number" ||
+      body.ms < 0 ||
+      body.ms > 86_400_000
+    )
+      throw new HttpError(400, "Некорректное время.");
+    appendFileSync(
+      p.files.journal,
+      JSON.stringify({ turn, kind: body.kind, ms: body.ms, at: Date.now() }) +
+        "\n",
+    );
+    return { ok: true };
   }
 
   private retryPreparation(body: Body) {

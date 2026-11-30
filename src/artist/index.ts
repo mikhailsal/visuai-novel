@@ -45,6 +45,7 @@ export class Gallery {
   private jobs: Picture[] = [];
   private readonly done = new Set<string>();
   private readonly active = new Map<string, AbortController>();
+  private readonly manualRetries = new Set<string>();
   private readonly failures = new Map<string, number>();
   private readonly framing = new Map<string, Framing>();
   private readonly manifest: string;
@@ -196,7 +197,37 @@ export class Gallery {
   private portraitStatus(name: string) {
     const file = filename({ kind: "hero", subject: name, variant: "neutral" });
     if (this.done.has(file)) return "ready";
-    return this.enabled && !this.retriesExhausted ? "pending" : "unavailable";
+    if (!this.enabled) return "disabled";
+    if (this.manualRetries.has(file)) return "retrying";
+    if (this.retriesExhausted) return "unavailable";
+    return this.failures.has(file) ? "retrying" : "pending";
+  }
+
+  /** Retry one neutral portrait without restarting the exhausted global queue. */
+  retryPortrait(name: string) {
+    if (!this.enabled || this.closed || !this.retriesExhausted) return false;
+    const job = this.jobs.find(
+      (candidate) =>
+        candidate.kind === "hero" &&
+        candidate.subject === name &&
+        candidate.variant === "neutral",
+    );
+    if (!job) return false;
+    const file = filename(job);
+    if (this.done.has(file) || this.active.has(file) || this.active.size >= 3)
+      return false;
+    const controller = new AbortController();
+    this.active.set(file, controller);
+    this.manualRetries.add(file);
+    void this.draw(
+      job,
+      file,
+      { succeeded: 0, failed: 0, attempted: new Set([file]) },
+      undefined,
+      controller,
+      true,
+    );
+    return true;
   }
 
   private focusedFiles() {
@@ -349,6 +380,7 @@ export class Gallery {
     batch: Batch,
     ref: string | undefined,
     controller: AbortController,
+    manual = false,
   ) {
     try {
       const data = await this.render(
@@ -372,7 +404,9 @@ export class Gallery {
       }
     } finally {
       this.active.delete(file);
-      if (this.active.size === 0) {
+      if (manual) {
+        this.manualRetries.delete(file);
+      } else if (this.active.size === 0) {
         this.batch = undefined;
         if (batch.succeeded + batch.failed === 0) this.pump();
         else this.finishBatch(batch);

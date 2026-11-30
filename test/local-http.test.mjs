@@ -76,6 +76,25 @@ test("launch cookie, origin, host and body guards run before an action", async (
   assert.equal((await post({ cookie, origin: base })).status, 200);
   assert.deepEqual(calls, [{ name: "start", input: {} }]);
 });
+test("portrait retry uses the same session-protected JSON command path", async (t) => {
+  const { base, cookie, calls } = await fixture(t);
+  const response = await fetch(base + "/api/portrait-retry", {
+    method: "POST",
+    headers: {
+      cookie,
+      origin: base,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ gameId: "game", turn: 2, cardId: 8, hero: "Вера" }),
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(calls, [
+    {
+      name: "portrait-retry",
+      input: { gameId: "game", turn: 2, cardId: 8, hero: "Вера" },
+    },
+  ]);
+});
 test("SSE resumes strictly after Last-Event-ID and follows new events", async (t) => {
   const { base, cookie, rows } = await fixture(t);
   const controller = new AbortController();

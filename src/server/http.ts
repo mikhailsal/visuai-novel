@@ -257,7 +257,7 @@ async function route({
   }
   if (
     method === "POST" &&
-    /^\/api\/(start|action|cursor|retry|timing)$/u.test(path)
+    /^\/api\/(start|action|cursor|portrait-retry|retry|timing)$/u.test(path)
   ) {
     const body = await readBody(req);
     json(res, 200, await Promise.resolve(app.command(path.slice(5), body)));

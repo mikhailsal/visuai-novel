@@ -46,6 +46,8 @@ test("an offstage portrait starts rendering before narration, stays private, and
   runtime.command("action", { gameId, turn: 1, choice: 1, key: "show-ilya" });
   await until(() => runtime.state().art.portraitStatus?.["Илья"] === "pending");
   const onscreen = runtime.state();
+  assert.deepEqual(onscreen.previousCast, []);
+  assert.deepEqual(onscreen.previousStage.data.cast, ["Вера"]);
   assert.equal(
     onscreen.events.some(
       (event) => event.turn === 2 && event.data.kind === "stage",
@@ -66,6 +68,14 @@ test("an offstage portrait starts rendering before narration, stays private, and
     .state()
     .events.find((event) => event.turn === 2 && event.data.kind === "stage");
   assert.deepEqual(secondStage?.data.cast, ["Вера", "Илья"]);
+  await until(() => runtime.state().art.scene.ready);
+  const rows = runtime.state().events.filter((e) => e.data.kind === "line");
+  assert.deepEqual(
+    rows.map((row) => row.data.cast),
+    [["Вера"], ["Вера", "Илья"]],
+  );
+  runtime.command("cursor", { gameId, turn: 2, index: 1, outcome: false });
+  assert.equal(runtime.state().art.scene.ready, false);
   portrait.resolve();
   await until(() => runtime.state().art.portraitStatus?.["Илья"] === "ready");
 });
@@ -142,6 +152,14 @@ function scriptedStaging(gates) {
         speaker: "Вера",
         expression: "neutral",
         text: "Он скоро придёт.",
+        cast: ["Вера"],
+      };
+      yield {
+        kind: "line",
+        speaker: "Рассказчик",
+        expression: null,
+        text: second ? "Илья входит и кивает Вере." : "Вера выходит во двор.",
+        cast: second ? ["Вера", "Илья"] : [],
       };
       yield second
         ? { kind: "end", outcome: "Встреча состоялась." }
