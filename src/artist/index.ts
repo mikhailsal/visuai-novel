@@ -13,7 +13,7 @@ import type { World, Story } from "../prep/index.js";
 import { filename, pictures, type Picture } from "./jobs.js";
 import type { Renderer } from "./render.js";
 
-type Batch = { succeeded: number; failed: number };
+type Batch = { succeeded: number; failed: number; attempted: Set<string> };
 export type Scene = Pick<Story["opening"], "place" | "time" | "cast">;
 type Framing = "waist-up-v1";
 
@@ -49,6 +49,7 @@ export class Gallery {
   private readonly abort = new AbortController();
   private retryAt = 0;
   private timer?: NodeJS.Timeout;
+  private batch: Batch | undefined;
   private closed = false;
   private failedBatches = 0;
   private retriesExhausted = false;
@@ -191,8 +192,9 @@ export class Gallery {
     return (
       !this.enabled ||
       missing.length === 0 ||
-      (missing.every((file) => this.failures.has(file)) &&
-        this.active.size === 0)
+      (this.active.size === 0 &&
+        (this.retriesExhausted ||
+          missing.every((file) => this.failures.has(file))))
     );
   }
 
@@ -213,21 +215,30 @@ export class Gallery {
       this.closed ||
       !this.enabled ||
       this.retriesExhausted ||
-      this.retryAt > Date.now() ||
-      this.active.size > 0
+      this.retryAt > Date.now()
     )
       return;
-    const batch: Batch = { succeeded: 0, failed: 0 };
     for (const job of this.jobs) {
       if (this.active.size >= 3) break;
       const file = filename(job);
-      if (this.done.has(file) || this.active.has(file)) continue;
+      if (
+        this.done.has(file) ||
+        this.active.has(file) ||
+        this.batch?.attempted.has(file)
+      )
+        continue;
       const ref =
         job.kind === "hero" && job.variant !== "neutral"
           ? join(this.directory, filename({ ...job, variant: "neutral" }))
           : undefined;
       if (ref && !existsSync(ref)) continue;
       const controller = new AbortController();
+      const batch = (this.batch ??= {
+        succeeded: 0,
+        failed: 0,
+        attempted: new Set(),
+      });
+      batch.attempted.add(file);
       this.active.set(file, controller);
       void this.draw(job, file, batch, ref, controller);
     }
@@ -263,9 +274,10 @@ export class Gallery {
     } finally {
       this.active.delete(file);
       if (this.active.size === 0) {
+        this.batch = undefined;
         if (batch.succeeded + batch.failed === 0) this.pump();
         else this.finishBatch(batch);
-      }
+      } else this.pump();
     }
   }
 

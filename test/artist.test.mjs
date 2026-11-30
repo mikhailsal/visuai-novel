@@ -139,6 +139,75 @@ test("a newly shown background preempts stale active artwork instead of waiting 
   await until(() => calls.includes("hangar"));
   assert.equal(art.describe().failed, 0);
 });
+test("a stage background starts when a shared visible neutral remains active", async (t) => {
+  const dir = await directory(t);
+  const w = world();
+  w.places.push(
+    { id: "shed", name: "Сарай", look: "tools", times: ["night"] },
+    { id: "hangar", name: "Ангар", look: "trams", times: ["night"] },
+  );
+  const calls = [];
+  const art = new Gallery(dir, w, opening, (job, _style, _ref, signal) => {
+    calls.push(job.subject);
+    if (job.subject === "Вера") return new Promise(() => {});
+    if (job.subject === "hangar")
+      return Promise.resolve(Buffer.from("RIFFxxxxWEBPfixture"));
+    return new Promise((_, reject) =>
+      signal.addEventListener("abort", () => reject(Error("cancelled")), {
+        once: true,
+      }),
+    );
+  });
+  t.after(() => art.close());
+  await until(() => calls.includes("shed"));
+  assert.ok(!calls.includes("hangar"));
+  art.update(w, [], { place: "hangar", time: "night", cast: ["Вера"] });
+  await until(() => calls.includes("hangar"));
+});
+
+test("retry exhaustion opens a changed stage with an unattempted large cast", async (t) => {
+  const dir = await directory(t);
+  const w = world();
+  let calls = 0;
+  const art = new Gallery(
+    dir,
+    w,
+    opening,
+    async () => {
+      calls += 1;
+      throw Error("quota");
+    },
+    true,
+    1,
+  );
+  t.after(() => art.close());
+  await until(() => calls === 6);
+  w.places.push({
+    id: "hangar",
+    name: "Ангар",
+    look: "trams",
+    times: ["night"],
+  });
+  for (const name of ["Игорь", "Пётр", "Оля"]) {
+    w.heroes.push({
+      id: name.toLowerCase(),
+      name,
+      look: "worker",
+      poses: ["neutral"],
+      speech: "",
+      wants: "",
+      samples: [],
+    });
+  }
+  art.update(w, [], {
+    place: "hangar",
+    time: "night",
+    cast: ["Игорь", "Пётр", "Оля"],
+  });
+  await delay(25);
+  assert.equal(art.describe().scene.ready, true);
+  assert.equal(calls, 6);
+});
 test("a malformed cached stage image is not advertised and is rendered again", async (t) => {
   const dir = await directory(t);
   const cached = filename({ kind: "place", subject: "yard", variant: "night" });
