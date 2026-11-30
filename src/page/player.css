@@ -135,6 +135,26 @@ textarea::placeholder {
   opacity: 0.55;
   cursor: progress;
 }
+[aria-busy="true"] .primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  opacity: 0.87;
+}
+[aria-busy="true"] .primary::before {
+  content: "";
+  width: 0.9em;
+  height: 0.9em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 950ms linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
 .hud {
   grid-column: 1/-1;
   display: flex;
@@ -368,6 +388,9 @@ textarea::placeholder {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  [aria-busy="true"] .primary::before {
+    animation: none;
+  }
   *,
   *:before,
   *:after {
