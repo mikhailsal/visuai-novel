@@ -57,6 +57,11 @@ function enabled(value) {
     button.disabled = !value;
   });
 }
+function setStartBusy() {
+  const busy = game.starting || game.state?.phase === "preparing";
+  el.startForm.setAttribute("aria-busy", String(busy));
+  el.startButton.disabled = busy;
+}
 function status(text, bad = false) {
   el.prepStatus.textContent = text;
   el.prepStatus.style.color = bad ? "#f19f87" : "";
@@ -74,7 +79,12 @@ function showPlayerQuote(text, turn) {
 }
 function clearProblem() {
   el.error.hidden = true;
-  if (game.choices && el.choiceList.childElementCount) enabled(true);
+  if (
+    game.actionsUnlocked &&
+    game.choices &&
+    el.choiceList.childElementCount
+  )
+    enabled(true);
 }
 function saveCursor(outcome) {
   if (!game.current || game.current.local || game.gate) return;
@@ -104,7 +114,8 @@ function timing(kind, ms) {
 function renderChoices() {
   game.awaitingContent = false;
   el.waiting.hidden = true;
-  if (!game.choices) return;
+  if (!game.choices || !game.actionsUnlocked) return;
+  el.actions.hidden = false;
   enabled(true);
   if (el.choiceList.childElementCount) return;
   game.choices.forEach((choice, index) => {
@@ -123,6 +134,7 @@ function progress(advanced = false) {
     return;
   }
   if (game.choices) {
+    if (advanced) game.actionsUnlocked = true;
     renderChoices();
     return;
   }
@@ -169,6 +181,8 @@ async function submit(input) {
   showPlayerQuote(input.text, game.turn + 1);
   el.choiceList.replaceChildren();
   game.choices = null;
+  game.actionsUnlocked = false;
+  el.actions.hidden = true;
   game.current = null;
   game.awaitingContent = true;
   if ("choice" in input) game.reactionAt = performance.now();
@@ -309,6 +323,13 @@ async function refresh() {
         !storedAction;
     }
     updateState(state);
+    if (state.phase === "preparing") game.preparing = true;
+    if (game.startResponse && state.phase !== "preparing") {
+      game.starting = false;
+      game.preparing = false;
+      game.startResponse = false;
+    }
+    setStartBusy();
     const events = (state.events || []).sort((a, b) => idOf(a) - idOf(b));
     reconcileAction(game, state, problem, clearProblem);
     if (state.phase !== "playing" || game.gate) return;
@@ -369,9 +390,14 @@ el.enterButton.addEventListener("click", () => {
 });
 el.startForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  el.startButton.disabled = true;
+  if (game.starting) return;
+  game.starting = true;
+  setStartBusy();
   try {
     const retry = game.state?.phase === "error";
+    status(
+      retry ? "Готовим историю заново…" : "Начинаем подготовку истории…",
+    );
     await api(retry ? "/api/retry" : "/api/start", {
       method: "POST",
       body: JSON.stringify({
@@ -380,11 +406,13 @@ el.startForm.addEventListener("submit", async (event) => {
       }),
     });
     game.creating = false;
+    game.startResponse = true;
     await refresh();
   } catch (cause) {
+    game.starting = false;
+    game.startResponse = false;
+    setStartBusy();
     status(cause.message, true);
-  } finally {
-    el.startButton.disabled = false;
   }
 });
 el.answerForm.addEventListener("submit", (event) => {
@@ -401,7 +429,12 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
     advance();
   }
-  if (/^[1-3]$/.test(event.key) && game.choices && !editable)
+  if (
+    /^[1-3]$/.test(event.key) &&
+    game.actionsUnlocked &&
+    game.choices &&
+    !editable
+  )
     el.choiceList.children[Number(event.key) - 1]?.click();
 });
 el.menuButton.addEventListener("click", () => {

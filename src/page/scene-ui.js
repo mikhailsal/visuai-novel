@@ -30,13 +30,18 @@ function updateState({ el, game, problem, status }, render, state) {
   if (state.phase === "error") showError(el, state, problem, status);
 }
 
+export function artProgressText(state) {
+  const pending = state.art?.pending || 0,
+    failed = state.art?.failed || 0;
+  if (failed) return "Часть иллюстраций не готова. Игра продолжается.";
+  return pending ? "Дорисовываем мир…" : "";
+}
+
 function updateArtStatus(el, state) {
   const pending = state.art?.pending || 0,
     failed = state.art?.failed || 0;
   el.artProgress.hidden = !pending && !failed;
-  el.artProgress.textContent = failed
-    ? `Не удалось дорисовать: ${failed}. Игра продолжается.`
-    : `Дорисовываем мир: ${pending}`;
+  el.artProgress.textContent = artProgressText(state);
 }
 
 function showPlaying(el, game, status) {
@@ -70,6 +75,8 @@ function createStage({ el, enabled, game, music }, render) {
     }
     el.outcome.hidden = true;
     el.choiceList.replaceChildren();
+    el.actions.hidden = true;
+    game.actionsUnlocked = false;
     enabled(false);
     render();
     music.selectLabels(event.data.music || []);
@@ -110,6 +117,7 @@ function createOutcome({ el, enabled, game, music, saveCursor }) {
 
 export function elements() {
   const ids = [
+    "actions",
     "answer",
     "answer-button",
     "answer-form",

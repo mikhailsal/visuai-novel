@@ -32,6 +32,7 @@ export function restoreScene(game, state, stage, showLine, outcome, accept) {
   const rows = events.filter(readable);
   const current = rows[state.cursor?.index ?? 0];
   game.pendingStage = null;
+  game.actionsUnlocked = false;
   game.choices = null;
   game.outcome = null;
   if (!current) {
