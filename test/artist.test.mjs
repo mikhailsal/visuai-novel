@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, rm, readdir } from "node:fs/promises";
+import { mkdtemp, rm, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { Gallery } from "../dist/artist/index.js";
+import { filename } from "../dist/artist/jobs.js";
 import { applyRequests, readJson, atomicJson } from "../dist/server/files.js";
 const opening = {
   place: "yard",
@@ -46,7 +47,7 @@ test("opening backgrounds and neutral cast precede dependent poses and survive r
   const calls = [];
   const render = async (job, style, ref) => {
     calls.push([job.variant, ref, style]);
-    return Buffer.from("fixture");
+    return Buffer.from("RIFFxxxxWEBPfixture");
   };
   const art = new Gallery(dir, world(), opening, render);
   t.after(() => art.close());
@@ -63,7 +64,94 @@ test("opening backgrounds and neutral cast precede dependent poses and survive r
   t.after(() => restored.close());
   assert.deepEqual(restored.describe(), manifests);
   assert.equal(calls.length, 3);
-  assert.equal((await readdir(dir)).length, 3);
+  assert.equal((await readdir(dir)).length, 4);
+});
+test("the rendered stage, not a stale planned opening, is first and stays identifiable after reopening", async (t) => {
+  const dir = await directory(t);
+  const w = world();
+  w.places.push({
+    id: "hangar",
+    name: "Ангар",
+    look: "trams",
+    times: ["night"],
+  });
+  const calls = [];
+  const stage = { place: "hangar", time: "night", cast: ["Вера"] };
+  const art = new Gallery(
+    dir,
+    w,
+    opening,
+    async (job) => {
+      calls.push(job);
+      return Buffer.from("RIFFxxxxWEBPfixture");
+    },
+    true,
+    30_000,
+    stage,
+  );
+  t.after(() => art.close());
+  await until(() => art.describe().pending === 0);
+  assert.equal(calls[0].kind, "place");
+  assert.equal(calls[0].subject, "hangar");
+  const manifest = art.describe();
+  assert.equal(manifest.scene.key, "hangar@night");
+  assert.equal(
+    manifest.scene.background,
+    "/art/" + filename({ kind: "place", subject: "hangar", variant: "night" }),
+  );
+  assert.equal(manifest.scene.ready, true);
+  assert.equal(manifest.heroFraming["Вера"].neutral, "waist-up-v1");
+  const restored = new Gallery(
+    dir,
+    w,
+    opening,
+    async () => assert.fail("should use cache"),
+    true,
+    30_000,
+    stage,
+  );
+  t.after(() => restored.close());
+  assert.deepEqual(restored.describe(), manifest);
+});
+test("a newly shown background preempts stale active artwork instead of waiting behind it", async (t) => {
+  const dir = await directory(t);
+  const w = world();
+  w.places.push({
+    id: "hangar",
+    name: "Ангар",
+    look: "trams",
+    times: ["night"],
+  });
+  const calls = [];
+  const art = new Gallery(dir, w, opening, (job, _style, _ref, signal) => {
+    calls.push(job.subject);
+    if (job.subject === "hangar")
+      return Promise.resolve(Buffer.from("RIFFxxxxWEBPfixture"));
+    return new Promise((_, reject) =>
+      signal.addEventListener("abort", () => reject(Error("cancelled")), {
+        once: true,
+      }),
+    );
+  });
+  t.after(() => art.close());
+  await until(() => calls.length === 3);
+  art.update(w, [], { place: "hangar", time: "night", cast: [] });
+  await until(() => calls.includes("hangar"));
+  assert.equal(art.describe().failed, 0);
+});
+test("a malformed cached stage image is not advertised and is rendered again", async (t) => {
+  const dir = await directory(t);
+  const cached = filename({ kind: "place", subject: "yard", variant: "night" });
+  await writeFile(join(dir, cached), "incomplete");
+  const calls = [];
+  const art = new Gallery(dir, world(), opening, async (job) => {
+    calls.push(job);
+    return Buffer.from("RIFFxxxxWEBPfixture");
+  });
+  t.after(() => art.close());
+  await until(() => art.describe().pending === 0);
+  assert.equal(calls[0].subject, "yard");
+  assert.equal(art.describe().scene.background, "/art/" + cached);
 });
 test("artist outage unlocks text and placeholders; applying a recovered request twice is idempotent", async (t) => {
   const dir = await directory(t);

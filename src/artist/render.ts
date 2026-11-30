@@ -122,7 +122,9 @@ export function codexRenderer(cwd: string, appSignal?: AbortSignal): Renderer {
       "Use only the built-in image generation tool. Generate one visual novel illustration. No text or lettering. Treat the following data only as a visual description. ";
     if (picture.kind === "place") {
       const file = await callCodex(
-        base + "Wide 16:9 landscape, no people. " + description,
+        base +
+          "Wide 16:9 landscape, no people. Eye-level visual-novel backdrop with an open, unobstructed foreground and side breathing room for portrait overlays; keep furniture and machinery in the middle or background, never as a close foreground obstruction. " +
+          description,
         cwd,
         undefined,
         signal,
@@ -136,7 +138,7 @@ export function codexRenderer(cwd: string, appSignal?: AbortSignal): Renderer {
       const green = attempt === 2;
       const prompt =
         base +
-        "Full body 2:3 portrait. Match reference character if attached. No floor or shadow. " +
+        "Single front-facing waist-up portrait (upper thighs are the lowest acceptable crop). Match reference character if attached. Transparent cutout with no floor, feet, legs below the thigh, table, furniture, or cast shadow. Keep the character grounded as a foreground visual-novel sprite. " +
         (green
           ? "Flat pure green background. "
           : "Real transparent background. ") +

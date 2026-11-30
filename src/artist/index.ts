@@ -1,25 +1,58 @@
-import { existsSync, mkdirSync, readdirSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { writeFile, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { World, Story } from "../prep/index.js";
-import { filename, pictures, required, type Picture } from "./jobs.js";
+import { filename, pictures, type Picture } from "./jobs.js";
 import type { Renderer } from "./render.js";
 
 type Batch = { succeeded: number; failed: number };
+export type Scene = Pick<Story["opening"], "place" | "time" | "cast">;
+type Framing = "waist-up-v1";
+
+function webp(data: Uint8Array) {
+  return (
+    data.length > 12 &&
+    data[0] === 0x52 &&
+    data[1] === 0x49 &&
+    data[2] === 0x46 &&
+    data[3] === 0x46 &&
+    data[8] === 0x57 &&
+    data[9] === 0x45 &&
+    data[10] === 0x42 &&
+    data[11] === 0x50
+  );
+}
+
+function usableArt(path: string) {
+  try {
+    return webp(readFileSync(path, { encoding: null, flag: "r" }));
+  } catch {
+    return false;
+  }
+}
 
 export class Gallery {
   private jobs: Picture[] = [];
   private readonly done = new Set<string>();
-  private readonly active = new Set<string>();
+  private readonly active = new Map<string, AbortController>();
   private readonly failures = new Map<string, number>();
+  private readonly framing = new Map<string, Framing>();
+  private readonly manifest: string;
   private readonly abort = new AbortController();
   private retryAt = 0;
   private timer?: NodeJS.Timeout;
   private closed = false;
   private failedBatches = 0;
   private retriesExhausted = false;
-  private openingAvailable = false;
+  private scene: Scene;
 
   constructor(
     private readonly directory: string,
@@ -28,27 +61,47 @@ export class Gallery {
     private readonly render: Renderer,
     private readonly enabled = true,
     private readonly retryDelayMs = 30_000,
+    scene: Scene = opening,
   ) {
     mkdirSync(directory, { recursive: true });
-    for (const name of readdirSync(directory)) this.done.add(name);
-    this.update(world);
+    this.manifest = join(directory, "manifest.json");
+    try {
+      const saved = JSON.parse(readFileSync(this.manifest, "utf8")) as {
+        framing?: Record<string, unknown>;
+      };
+      for (const [file, frame] of Object.entries(saved.framing ?? {})) {
+        if (frame === "waist-up-v1") this.framing.set(file, frame);
+      }
+    } catch {
+      /* Pre-manifest saves remain compatible and use the conservative legacy crop. */
+    }
+    for (const name of readdirSync(directory)) {
+      if (usableArt(join(directory, name))) this.done.add(name);
+    }
+    this.scene = scene;
+    this.update(world, [], scene);
   }
 
-  update(world: World, first: string[] = []) {
+  update(world: World, first: string[] = [], scene?: Scene) {
     this.world = world;
+    if (scene) this.scene = scene;
     this.jobs = pictures(world, this.opening);
-    if (first.length)
+    const focused = this.focusedFiles();
+    const priority = new Set([...focused, ...first]);
+    if (priority.size)
       this.jobs.sort(
         (a, b) =>
-          Number(first.includes(filename(b))) -
-          Number(first.includes(filename(a))),
+          this.rank(filename(b), focused, priority) -
+          this.rank(filename(a), focused, priority),
       );
+    this.recoverFocusedBackground(focused);
     this.pump();
   }
 
   close() {
     this.closed = true;
     this.abort.abort();
+    for (const controller of this.active.values()) controller.abort();
     clearTimeout(this.timer);
   }
 
@@ -75,18 +128,84 @@ export class Gallery {
         ] = url;
     }
     const missing = this.jobs.filter((j) => !this.done.has(filename(j)));
-    this.openingAvailable ||=
-      !this.enabled ||
-      missing.every((j) => !required(j, this.opening)) ||
-      (this.failures.size > 0 && this.active.size === 0);
+    const focused = this.focusedFiles();
+    const background = filename({
+      kind: "place",
+      subject: this.scene.place,
+      variant: this.scene.time,
+    });
+    const sceneReady = this.available(focused);
     return {
       backgrounds,
       heroes,
+      heroFraming: Object.fromEntries(
+        Object.entries(heroes).map(([hero, poses]) => [
+          hero,
+          Object.fromEntries(
+            Object.keys(poses).map((pose) => [
+              pose,
+              this.framing.get(
+                filename({ kind: "hero", subject: hero, variant: pose }),
+              ) ?? "legacy-full-body",
+            ]),
+          ),
+        ]),
+      ),
       places,
       pending: this.enabled ? missing.length : 0,
       failed: this.enabled ? this.failures.size : 0,
-      openingReady: this.openingAvailable,
+      // Kept for clients from earlier saves; this now follows the stage being shown.
+      openingReady: sceneReady,
+      scene: {
+        key: this.scene.place + "@" + this.scene.time,
+        ...(this.done.has(background)
+          ? { background: "/art/" + background }
+          : {}),
+        ready: sceneReady,
+      },
     };
+  }
+
+  private focusedFiles() {
+    const files = [
+      filename({
+        kind: "place",
+        subject: this.scene.place,
+        variant: this.scene.time,
+      }),
+    ];
+    for (const hero of this.scene.cast) {
+      files.push(filename({ kind: "hero", subject: hero, variant: "neutral" }));
+    }
+    return files;
+  }
+
+  private rank(file: string, focused: string[], priority: Set<string>) {
+    if (file === focused[0]) return 3;
+    if (focused.includes(file)) return 2;
+    return Number(priority.has(file));
+  }
+
+  private available(files: string[]) {
+    const missing = files.filter((file) => !this.done.has(file));
+    return (
+      !this.enabled ||
+      missing.length === 0 ||
+      (missing.every((file) => this.failures.has(file)) &&
+        this.active.size === 0)
+    );
+  }
+
+  /** The stage background is useful immediately; do not leave it behind stale work. */
+  private recoverFocusedBackground(focused: string[]) {
+    if (!this.enabled || this.closed) return;
+    const background = focused[0];
+    if (!background || this.done.has(background) || this.active.has(background))
+      return;
+    const wanted = new Set(focused);
+    for (const [file, controller] of this.active) {
+      if (!wanted.has(file)) controller.abort();
+    }
   }
 
   private pump() {
@@ -108,32 +227,57 @@ export class Gallery {
           ? join(this.directory, filename({ ...job, variant: "neutral" }))
           : undefined;
       if (ref && !existsSync(ref)) continue;
-      this.active.add(file);
-      void this.draw(job, file, batch, ref);
+      const controller = new AbortController();
+      this.active.set(file, controller);
+      void this.draw(job, file, batch, ref, controller);
     }
   }
 
-  private async draw(job: Picture, file: string, batch: Batch, ref?: string) {
+  private async draw(
+    job: Picture,
+    file: string,
+    batch: Batch,
+    ref: string | undefined,
+    controller: AbortController,
+  ) {
     try {
       const data = await this.render(
         job,
         this.world.style,
         ref,
-        this.abort.signal,
+        AbortSignal.any([this.abort.signal, controller.signal]),
       );
+      if (!webp(data)) throw new Error("Illustrator returned an invalid image");
       const temp = join(this.directory, file + "." + randomUUID() + ".tmp");
       await writeFile(temp, data);
       await rename(temp, join(this.directory, file));
       this.done.add(file);
+      if (job.kind === "hero") this.rememberFraming(file);
       this.failures.delete(file);
       batch.succeeded += 1;
     } catch {
-      this.failures.set(file, (this.failures.get(file) ?? 0) + 1);
-      batch.failed += 1;
+      if (!controller.signal.aborted && !this.abort.signal.aborted) {
+        this.failures.set(file, (this.failures.get(file) ?? 0) + 1);
+        batch.failed += 1;
+      }
     } finally {
       this.active.delete(file);
-      if (this.active.size === 0) this.finishBatch(batch);
+      if (this.active.size === 0) {
+        if (batch.succeeded + batch.failed === 0) this.pump();
+        else this.finishBatch(batch);
+      }
     }
+  }
+
+  private rememberFraming(file: string) {
+    this.framing.set(file, "waist-up-v1");
+    const temp = this.manifest + "." + randomUUID() + ".tmp";
+    writeFileSync(
+      temp,
+      JSON.stringify({ framing: Object.fromEntries(this.framing) }),
+      { mode: 0o600 },
+    );
+    renameSync(temp, this.manifest);
   }
 
   private finishBatch(batch: Batch) {
