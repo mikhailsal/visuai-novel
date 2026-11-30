@@ -6,11 +6,15 @@ import { createSceneUi, elements } from "/page/scene-ui.js";
 import {
   forgetAction,
   pendingAction,
-  readableIndex,
   readerKeyAction,
   rememberAction,
 } from "/page/replay.js";
-import { connect, reconcileAction, restoreScene } from "/page/replay-player.js";
+import {
+  connect,
+  readingProgress,
+  reconcileAction,
+  restoreScene,
+} from "/page/replay-player.js";
 
 const el = elements();
 const game = {
@@ -34,6 +38,7 @@ const game = {
   turn: 0,
 };
 const music = new MusicPlayer();
+const { saveCursor, timing } = readingProgress(game, api);
 
 function api(path, options = {}) {
   return fetch(path, {
@@ -84,31 +89,6 @@ function clearProblem() {
   el.error.hidden = true;
   if (game.actionsUnlocked && game.choices && el.choiceList.childElementCount)
     enabled(true);
-}
-function saveCursor(outcome) {
-  if (!game.current || game.current.local || game.gate) return;
-  const index = readableIndex([...game.eventRows.values()], game.current.id);
-  if (index < 0) return;
-  api("/api/cursor", {
-    method: "POST",
-    body: JSON.stringify({
-      turn: game.current.turn,
-      index,
-      outcome,
-      gameId: game.state?.gameId,
-    }),
-  }).catch(() => {});
-}
-function timing(kind, ms) {
-  api("/api/timing", {
-    method: "POST",
-    body: JSON.stringify({
-      turn: game.turn,
-      kind,
-      ms: Math.round(ms),
-      gameId: game.state?.gameId,
-    }),
-  }).catch(() => {});
 }
 function renderChoices() {
   game.awaitingContent = false;

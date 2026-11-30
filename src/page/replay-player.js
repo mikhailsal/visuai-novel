@@ -5,6 +5,7 @@ import {
   forgetAction,
   pendingAction,
   pendingActions,
+  readableIndex,
   replayAfter,
 } from "./replay.js";
 
@@ -83,4 +84,33 @@ export function reconcileAction(game, state, problem, clearProblem) {
       "Связь прервалась после действия. Проверьте продолжение или повторите восстановление.",
       true,
     );
+}
+
+export function readingProgress(game, api) {
+  function saveCursor(outcome) {
+    if (!game.current || game.current.local || game.gate) return;
+    const index = readableIndex([...game.eventRows.values()], game.current.id);
+    if (index < 0) return;
+    api("/api/cursor", {
+      method: "POST",
+      body: JSON.stringify({
+        turn: game.current.turn,
+        index,
+        outcome,
+        gameId: game.state?.gameId,
+      }),
+    }).catch(() => {});
+  }
+  function timing(kind, ms) {
+    api("/api/timing", {
+      method: "POST",
+      body: JSON.stringify({
+        turn: game.turn,
+        kind,
+        ms: Math.round(ms),
+        gameId: game.state?.gameId,
+      }),
+    }).catch(() => {});
+  }
+  return { saveCursor, timing };
 }

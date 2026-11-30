@@ -92,7 +92,8 @@ body:has(.game:not([hidden])) {
   animation: dissolve 180ms ease both;
 }
 .hero[data-framing="waist-up-v1"] {
-  height: 99%;
+  height: 80%;
+  mask-image: linear-gradient(to bottom, black 84%, transparent);
 }
 .cast:has(.portrait:nth-child(3)) .portrait {
   flex-basis: 26%;
@@ -130,7 +131,7 @@ body:has(.game:not([hidden])) {
     height: min(128%, 245vw);
   }
   .hero[data-framing="waist-up-v1"] {
-    height: min(85%, 157vw);
+    height: min(72%, 118vw);
   }
   .scene .story-panel {
     grid-column: 1;
