@@ -158,6 +158,8 @@ class TurnCollector {
       if (this.#stageSeen) return;
       if (this.#lineCount > 0) throw new ProtocolError("stage must be first");
       this.#stageSeen = true;
+    } else if (event.kind === "portrait") {
+      if (!this.#stageSeen || this.#terminalSeen) return;
     } else if (event.kind === "line") {
       if (!this.#stageSeen || this.#terminalSeen) return;
       this.#lineCount += 1;
@@ -187,6 +189,8 @@ function parseEvent(value: unknown, world: ProtocolWorld): StageEvent {
   switch (source.kind) {
     case "stage":
       return parseStage(source, world);
+    case "portrait":
+      return parsePortrait(source);
     case "line":
       return { kind: "line", ...parseLine(source, world) };
     case "choices":
@@ -227,6 +231,17 @@ function parseStage(
       world.musicTags.has(tag),
     ),
     request_image: requested,
+    ...backgroundLook(source.background_look),
+  };
+}
+
+function parsePortrait(source: Record<string, unknown>): StageEvent {
+  const look = string(source.look, "portrait.look");
+  if (look.length > 2_000) throw new ProtocolError("portrait.look is too long");
+  return {
+    kind: "portrait",
+    name: string(source.name, "portrait.name"),
+    look,
   };
 }
 
@@ -314,6 +329,15 @@ function parseImage(value: unknown): ImageRequest | null {
       look: string(image.look, "image.look"),
     };
   throw new ProtocolError("invalid request_image");
+}
+
+/** Null and omission mean the canonical prepared view of the place. */
+function backgroundLook(value: unknown): { background_look?: string } {
+  if (value === undefined || value === null) return {};
+  const look = string(value, "stage.background_look");
+  if (look.length > 2_000)
+    throw new ProtocolError("stage.background_look is too long");
+  return { background_look: look };
 }
 
 function object(value: unknown, label: string): Record<string, unknown> {

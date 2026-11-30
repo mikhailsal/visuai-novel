@@ -11,6 +11,9 @@ export type ImageRequest =
   | { kind: "place"; id: string; name: string; look: string; time: string }
   | { kind: "hero"; name: string; look: string };
 
+/** A portrait to start rendering before a named person is physically on stage. */
+export type PortraitEvent = { kind: "portrait"; name: string; look: string };
+
 export type Choice = {
   id?: string;
   label: string;
@@ -34,7 +37,10 @@ export type StageEvent =
       cast: string[];
       music: string[];
       request_image: ImageRequest | null;
+      /** A one-scene visual variation of the canonical background. */
+      background_look?: string;
     }
+  | PortraitEvent
   | ({ kind: "line" } & Line)
   | { kind: "choices"; choices: Choice[] }
   | { kind: "end"; outcome: string }
@@ -44,6 +50,7 @@ export type HeroContext = {
   id: string;
   name: string;
   poses: string[];
+  look?: string;
   speech?: string;
   samples?: string[];
   wants?: string;
@@ -66,6 +73,7 @@ export type StoryContext = {
 
 export type WorldContext = {
   notes: string;
+  style?: string;
   heroes: HeroContext[];
   places: PlaceContext[];
   musicTags: string[];

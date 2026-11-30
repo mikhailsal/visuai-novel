@@ -55,14 +55,17 @@ export function heroCards(world: World): string {
   return world.heroes
     .map(
       (hero) =>
-        `- ${hero.name}. Речь: ${hero.speech} Образцы: ${hero.samples.join(" / ")} Хочет: ${hero.wants} Позы: ${hero.poses.join(", ")}`,
+        `- ${hero.name}. Внешность для художника: ${hero.look} Речь: ${hero.speech} Образцы: ${hero.samples.join(" / ")} Хочет: ${hero.wants} Позы: ${hero.poses.join(", ")}`,
     )
     .join("\n");
 }
 
 export function placeCards(world: World): string {
   return world.places
-    .map((place) => `- ${place.id}: ${place.name} (${place.times.join(", ")})`)
+    .map(
+      (place) =>
+        `- ${place.id}: ${place.name} (${place.times.join(", ")}). Вид для художника: ${place.look}`,
+    )
     .join("\n");
 }
 

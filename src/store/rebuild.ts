@@ -8,9 +8,11 @@ type PlayedEvent = StageEvent | ({ kind: "reaction" } & Line);
 type TurnDraft = { number: number; input: PlayerInput; events: PlayedEvent[] };
 
 export function rebuildContext(database: DatabaseSync, gameId: string): string {
-  const foundation = text(
-    database.prepare("SELECT world_json FROM games WHERE id = ?").get(gameId)
-      ?.world_json,
+  const foundation = narrativeFoundation(
+    text(
+      database.prepare("SELECT world_json FROM games WHERE id = ?").get(gameId)
+        ?.world_json,
+    ),
   );
   const turns = completed(database, gameId);
   return buildRebuildContext({
@@ -20,6 +22,24 @@ export function rebuildContext(database: DatabaseSync, gameId: string): string {
     chronicle: turns.map((turn) => summary(turn.events)).filter(Boolean),
     turns: turns.map(playedTurn),
   });
+}
+
+/** Visual cards are sent separately by the narrator, so a rebuild does not repeat them. */
+function narrativeFoundation(raw: string): string {
+  const world = parse(raw);
+  if (typeof world !== "object" || world === null || Array.isArray(world))
+    return raw;
+  const foundation = structuredClone(world) as Record<string, unknown>;
+  delete foundation.style;
+  for (const key of ["heroes", "places"] as const) {
+    const cards = foundation[key];
+    if (!Array.isArray(cards)) continue;
+    for (const card of cards) {
+      if (typeof card === "object" && card !== null && !Array.isArray(card))
+        delete (card as Record<string, unknown>).look;
+    }
+  }
+  return JSON.stringify(foundation);
 }
 
 export function draft(

@@ -7,6 +7,7 @@ export type {
   MemoryEvent,
   OpenPromise,
   PlayerInput,
+  PortraitEvent,
   PromiseNote,
   PlaceContext,
   SessionRef,

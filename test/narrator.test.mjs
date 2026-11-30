@@ -90,6 +90,63 @@ test("protocol normalizes fallbacks and requires memory", async () => {
   }
 });
 
+test("protocol accepts an offstage portrait before dialogue, including a known repeat", async () => {
+  const rows = scene().split("\n");
+  rows.splice(
+    1,
+    0,
+    JSON.stringify({
+      kind: "portrait",
+      name: "Михалыч",
+      look: "Седой слесарь в потёртом свитере.",
+    }),
+  );
+  const parsed = await parseTurn(
+    chunks(rows.join("\n")),
+    protocolWorld(world),
+    false,
+  );
+  assert.deepEqual(parsed.events[1], {
+    kind: "portrait",
+    name: "Михалыч",
+    look: "Седой слесарь в потёртом свитере.",
+  });
+
+  const repeated = rows.join("\n").replace("Михалыч", "Вера");
+  const known = await parseTurn(chunks(repeated), protocolWorld(world), false);
+  assert.equal(known.events[1]?.kind, "portrait");
+});
+
+test("protocol keeps a bounded altered background alongside a legacy hero request", async () => {
+  const altered = scene().replace(
+    '"request_image":null',
+    '"request_image":{"kind":"hero","name":"Михалыч","look":"седой слесарь"},"background_look":"Депо затоплено дождевой водой, аварийный свет мигает."',
+  );
+  const parsed = await parseTurn(chunks(altered), protocolWorld(world), false);
+  const stage = parsed.events[0];
+  assert.equal(stage?.kind, "stage");
+  assert.deepEqual(stage?.request_image, {
+    kind: "hero",
+    name: "Михалыч",
+    look: "седой слесарь",
+  });
+  assert.equal(
+    stage?.kind === "stage" ? stage.background_look : undefined,
+    "Депо затоплено дождевой водой, аварийный свет мигает.",
+  );
+
+  const canonical = await parseTurn(
+    chunks(scene()),
+    protocolWorld(world),
+    false,
+  );
+  const canonicalStage = canonical.events[0];
+  assert.equal(
+    canonicalStage?.kind === "stage" && "background_look" in canonicalStage,
+    false,
+  );
+});
+
 test("engine-owned repair completes an incomplete ending without replaying lines", async () => {
   const writer = fakeWriter([
     scene({ memory: false }),
@@ -206,6 +263,33 @@ test("warm turns omit foundation while rebuilds carry secret and witnesses", () 
   assert.match(rebuilt, /Основа: Ночная смена в депо/u);
   assert.match(rebuilt, /Секрет/u);
   assert.match(rebuilt, /свидетели: Вера, Семён/u);
+});
+
+test("recovered and rebuilt turns receive compact visual cards", () => {
+  const visualWorld = {
+    ...world,
+    style: "акварель",
+    heroes: [{ ...world.heroes[0], look: "жёлтый дождевик" }],
+    places: [{ ...world.places[0], look: "кирпичный ангар под дождём" }],
+  };
+  const recovered = turnPrompt(
+    {
+      ...context(),
+      world: visualWorld,
+      session: { conversationId: "saved", completedTurn: 1 },
+    },
+    { kind: "typed", text: "Жду." },
+    true,
+  );
+  assert.match(recovered, /жёлтый дождевик/u);
+  assert.match(recovered, /кирпичный ангар/u);
+
+  const rebuilt = turnPrompt(
+    { ...context(), world: visualWorld, rebuild: "Долговечная память" },
+    { kind: "typed", text: "Жду." },
+  );
+  assert.match(rebuilt, /Стиль изображений: акварель/u);
+  assert.match(rebuilt, /Визуальные карточки героев/u);
 });
 
 test("preparation validates generated world and story", async () => {

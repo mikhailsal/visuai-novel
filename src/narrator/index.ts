@@ -52,7 +52,7 @@ export class AgyNarrator implements Staging {
     this.#partial.set(key, events);
     try {
       for await (const event of parseTurnStream(
-        session.send(turnPrompt(context, input)),
+        session.send(turnPrompt(context, input, resuming)),
         protocolWorld(context.world),
         context.turnNumber === context.totalTurns,
       )) {
@@ -173,7 +173,11 @@ export class AgyNarrator implements Staging {
   }
 }
 
-export function turnPrompt(context: TurnContext, input: PlayerInput): string {
+export function turnPrompt(
+  context: TurnContext,
+  input: PlayerInput,
+  includeVisualCards = context.rebuild !== undefined,
+): string {
   const promises =
     context.openPromises.length === 0
       ? ""
@@ -184,19 +188,29 @@ export function turnPrompt(context: TurnContext, input: PlayerInput): string {
       : `Ход ${String(context.turnNumber)} из ${String(context.totalTurns)}. История продолжается. Напиши следующую сцену с тремя вариантами выбора; финал только на последнем ходу.`;
   const rebuild = context.rebuild === undefined ? "" : `${context.rebuild}\n\n`;
   const foundation = input.kind === "opening" ? foundationContext(context) : "";
-  return `${rebuild}${context.catchup ?? ""}${foundation}${actionPrompt(input)}${promises}${ending}`;
+  const visuals =
+    includeVisualCards && input.kind !== "opening" ? visualCards(context) : "";
+  return `${rebuild}${context.catchup ?? ""}${visuals}${foundation}${actionPrompt(input)}${promises}${ending}`;
 }
 
 function foundationContext(context: TurnContext): string {
   const { world } = context;
   const story = world.story;
-  const heroes = world.heroes.map(heroCard).join("\n");
-  const places = world.places.map(placeCard).join("\n");
   const storyText =
     story === undefined
       ? ""
       : `\nТайна, игроку не показывается:\n${story.secret}\n\nНачало: ${story.opening}\n\n`;
-  return `Заметки автора:\n${world.notes}\nГерои:\n${heroes}\n\nГотовые места:\n${places}\n\nМетки музыки: ${world.musicTags.join(", ")}${storyText}`;
+  return `Заметки автора:\n${world.notes}\n${visualCards(context)}\nМетки музыки: ${world.musicTags.join(", ")}${storyText}`;
+}
+
+/** Compact, canonical art references, supplied only when a conversation lacks them. */
+function visualCards(context: TurnContext): string {
+  const { world } = context;
+  const style =
+    world.style === undefined ? "" : `Стиль изображений: ${world.style}\n`;
+  const heroes = world.heroes.map(heroCard).join("\n");
+  const places = world.places.map(placeCard).join("\n");
+  return `${style}Визуальные карточки героев:\n${heroes}\n\nВизуальные карточки мест:\n${places}\n\n`;
 }
 
 function actionPrompt(input: PlayerInput): string {
@@ -212,11 +226,11 @@ function promiseLine(item: TurnContext["openPromises"][number]): string {
 
 function heroCard(hero: TurnContext["world"]["heroes"][number]): string {
   const samples = hero.samples?.join(" / ") ?? "";
-  return `- ${hero.name}. Речь: ${hero.speech ?? ""} Образцы: ${samples} Хочет: ${hero.wants ?? ""} Позы: ${hero.poses.join(", ")}`;
+  return `- ${hero.name}. Внешность: ${hero.look ?? "не задана"}. Речь: ${hero.speech ?? ""} Образцы: ${samples} Хочет: ${hero.wants ?? ""} Позы: ${hero.poses.join(", ")}`;
 }
 
 function placeCard(place: TurnContext["world"]["places"][number]): string {
-  return `- ${place.id}: ${place.name} (${place.times.join(", ")})`;
+  return `- ${place.id}: ${place.name} (${place.times.join(", ")}). Канонический вид: ${place.look ?? "не задан"}`;
 }
 
 function repairPrompt(
@@ -227,7 +241,7 @@ function repairPrompt(
   includeFoundation: boolean,
 ): string {
   const foundation = includeFoundation
-    ? turnPrompt(context, context.draft?.input ?? { kind: "opening" }) +
+    ? turnPrompt(context, context.draft?.input ?? { kind: "opening" }, true) +
       "\nСохранённое начало текущей сцены:\n" +
       existing.map((event) => JSON.stringify(event)).join("\n") +
       "\n"
@@ -251,14 +265,15 @@ const NARRATOR_RULES = `Ты рассказчик визуальной нове�
 Игрок это герой, к которому ты обращаешься на «ты». Его самого на экране нет.
 Отвечай строками JSON, одно событие на строку, без пояснений, без пустых строк и без ограждения кодом.
 Порядок строк в ответе:
-{"kind":"stage","background":"id места","time":"время суток","cast":["кто из героев сейчас в сцене"],"music":["метки настроения"],"request_image":null}
+{"kind":"stage","background":"id места","time":"время суток","cast":["кто из героев сейчас в сцене"],"music":["метки настроения"],"request_image":null,"background_look":"необязательный особый вид этого существующего места"}
 {"kind":"line","speaker":"имя или Рассказчик","expression":"поза героя или null","text":"реплика"}
 {"kind":"choices","choices":[{"label":"что может сделать или сказать игрок","reaction":[{"speaker":"...","expression":"...","text":"..."}],"effects":{"facts":[],"promises":[{"who":"игрок","to":"кому","what":"что обещано, если вариант это обещание"}]}}]}
 {"kind":"memory","summary":"одно-два предложения: что произошло в этом фрагменте","facts":["новый факт о мире"],"promises":[{"who":"кто","to":"кому","what":"что обещано в этом фрагменте"}],"resolved":[{"id":"номер открытого обещания","state":"kept или broken"}]}
-Строка stage одна и идёт первой. Строк line от 8 до 10, по одной реплике в каждой. Строка choices одна, за ней одна строка memory.
+Строка stage одна и идёт первой. После неё можно прислать portrait и строки line в любом порядке. Строк line от 8 до 10, по одной реплике в каждой. Строка choices одна, за ней одна строка memory.
 Правила:
 - background и time только из списка готовых мест; cast только из героев; music только из меток. Метки music выбирай по сцене, а не по времени суток: «тайна», «тревога» и «опасность» только для реального напряжения; «тепло», «надежда» и «размышление» для тёплой или созерцательной сцены; «дождь», «ночь» и «спокойствие» для спокойного фона. «тишина» означает отсутствие музыки: ставь только ["тишина"], не сочетай с другими метками. В первой тихой вводной сцене по умолчанию используй ["тишина"]; музыку ставь там только при сразу ощутимом напряжении или движении.
-- Если нужны новое место, знакомое место в новом времени суток или новый герой, задай не больше одного request_image. Место: {"kind":"place","id":"латиницей","name":"название","look":"описание для художника","time":"время суток"}. Герой: {"kind":"hero","name":"имя","look":"внешность для художника"}. Иначе request_image равен null.
+- background_look допускается только для заметно изменённого вида уже готового background: коротко и конкретно опиши освещение, погоду, разрушения или обстановку для художника. Для канонического вида поля нет (или оно null). Это не новое место и может сочетаться с request_image нового героя.
+- Когда впервые по-настоящему упоминаешь нового названного человека — даже если он пока не в кадре, не входит в cast и о нём только говорят, — сразу добавь одну строку {"kind":"portrait","name":"имя","look":"внешность для художника"}. Так портрет начнёт готовиться заранее. До физического появления не добавляй этого человека в cast. portrait можно повторить как безвредную подсказку при повторе, восстановлении или для знакомого героя вне кадра. Для нового героя используй portrait, а request_image hero оставлен только для совместимости; request_image используй для нового места или известного места в новом времени суток: {"kind":"place","id":"латиницей","name":"название","look":"описание для художника","time":"время суток"}. Иначе request_image равен null.
 - line говорят только герои сцены или Рассказчик; expression только из поз героя. Первые реплики первой сцены объясняют, кто игрок, где он и что происходит.
 - choices ровно три, разные по смыслу. У каждого reaction из двух коротких реплик, вместе около 200 знаков. Реакция отвечает, а не решает: без новых фактов, событий и перемещений.
 - cast перечисляет всех, кто физически присутствует, включая молчащих свидетелей. Если игрок даёт обещание прямо собеседнику, сохрани адресата в cast до конца этой сцены. Вне сцены герой не может слышать разговор, кивать или реагировать даже в словах Рассказчика. Закрытые сведения доступны только названным свидетелям, пока кто-то явно не расскажет о них.

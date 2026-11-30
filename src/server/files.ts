@@ -75,15 +75,24 @@ export function worldContext(
 ): WorldContext {
   return {
     notes: run.notes,
-    heroes: world.heroes.map(({ id, name, poses, speech, samples, wants }) => ({
+    style: world.style,
+    heroes: world.heroes.map(
+      ({ id, name, poses, look, speech, samples, wants }) => ({
+        id,
+        name,
+        poses,
+        look,
+        speech,
+        samples,
+        wants,
+      }),
+    ),
+    places: world.places.map(({ id, name, look, times }) => ({
       id,
       name,
-      poses,
-      speech,
-      samples,
-      wants,
+      look,
+      times,
     })),
-    places: world.places.map(({ id, name, times }) => ({ id, name, times })),
     musicTags,
     story: {
       notes: run.notes,
