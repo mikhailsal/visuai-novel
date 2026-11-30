@@ -13,49 +13,43 @@ test("scene actions start hidden so the reader must advance past the final line"
   );
 });
 
-test("art progress HUD stays suppressed while the reader is in a scene", async () => {
-  const source = await readFile(
-    new URL("../src/page/scene-ui.js", import.meta.url),
+test("art progress HUD is absent from the player page", async () => {
+  const page = await readFile(
+    new URL("../src/page/index.html", import.meta.url),
     "utf8",
   );
-  assert.match(
-    source,
-    /function updateArtStatus\(el\) \{\s+el\.artProgress\.hidden = true;/,
-  );
+  assert.doesNotMatch(page, /art-progress/);
 });
 
-test("reader shortcuts do not consume controls, settings, or the ending", async () => {
-  const source = await readFile(
-    new URL("../src/page/player.js", import.meta.url),
-    "utf8",
+test("reader shortcuts preserve controls and follow the visible stage", async () => {
+  const { displayedTurn, readerKeyAction } =
+    await import("../src/page/replay.js");
+  const state = {
+    actionsUnlocked: false,
+    choices: null,
+    gameVisible: true,
+    outcomeVisible: false,
+    settingsVisible: false,
+  };
+  const page = { closest: () => null };
+  const button = { closest: () => true };
+  assert.equal(
+    readerKeyAction({ key: " ", repeat: false, target: button }, state),
+    null,
   );
-  assert.match(
-    source,
-    /if \(event\.key === "Escape" && !el\.settings\.hidden\)/,
+  assert.equal(
+    readerKeyAction({ key: " ", repeat: false, target: page }, state),
+    "advance",
   );
-  assert.match(
-    source,
-    /el\.game\.hidden\s*\|\|\s*!el\.outcome\.hidden\s*\|\|\s*!el\.settings\.hidden/,
+  assert.equal(
+    readerKeyAction(
+      { key: "Escape", target: page },
+      { ...state, settingsVisible: true },
+    ),
+    "close-settings",
   );
-  assert.match(
-    source,
-    /target\.closest\(\s*"button, textarea, input, select, \[contenteditable\], a\[href\]",?\s*\)/,
-  );
-});
-
-test("the turn label follows the stage currently visible to the reader", async () => {
-  const source = await readFile(
-    new URL("../src/page/scene-ui.js", import.meta.url),
-    "utf8",
-  );
-  assert.match(
-    source,
-    /const visibleTurn = game\.stage\?\.turn \?\? state\.turn \?\? 1;/,
-  );
-  assert.match(
-    source,
-    /el\.turnLabel\.textContent = turnLabel\(event\.turn, game\.state\?\.turnLimit\);/,
-  );
+  assert.equal(displayedTurn({ turn: 2 }, 1), 2);
+  assert.equal(displayedTurn({ turn: 1 }, 2), 1);
 });
 
 test("restoring a scene requires an explicit advance before actions unlock", async () => {

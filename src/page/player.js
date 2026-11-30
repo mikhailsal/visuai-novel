@@ -7,6 +7,7 @@ import {
   forgetAction,
   pendingAction,
   readableIndex,
+  readerKeyAction,
   rememberAction,
 } from "/page/replay.js";
 import { connect, reconcileAction, restoreScene } from "/page/replay-player.js";
@@ -60,7 +61,9 @@ function enabled(value) {
 function setStartBusy() {
   const busy = game.starting || game.state?.phase === "preparing";
   el.startForm.setAttribute("aria-busy", String(busy));
+  el.notes.disabled = busy;
   el.startButton.disabled = busy;
+  if (busy) el.startButton.textContent = "Готовим историю…";
 }
 function status(text, bad = false) {
   el.prepStatus.textContent = text;
@@ -114,7 +117,10 @@ function renderChoices() {
   el.actions.hidden = false;
   el.advanceHint.hidden = true;
   enabled(true);
-  if (el.choiceList.childElementCount) return;
+  if (el.choiceList.childElementCount) {
+    el.choiceList.firstElementChild.focus({ preventScroll: true });
+    return;
+  }
   game.choices.forEach((choice, index) => {
     const button = document.createElement("button");
     button.className = "choice";
@@ -123,6 +129,7 @@ function renderChoices() {
     button.addEventListener("click", () => choose(index));
     el.choiceList.append(button);
   });
+  (el.choiceList.firstElementChild || el.answer).focus({ preventScroll: true });
 }
 function progress(advanced = false) {
   const line = game.lines.shift();
@@ -430,28 +437,24 @@ el.storyPanel.addEventListener("keydown", (event) => {
   if (event.key === "Enter") advance();
 });
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !el.settings.hidden) {
+  const action = readerKeyAction(event, {
+    actionsUnlocked: game.actionsUnlocked,
+    choices: game.choices,
+    gameVisible: !el.game.hidden,
+    outcomeVisible: !el.outcome.hidden,
+    settingsVisible: !el.settings.hidden,
+  });
+  if (action === "close-settings") {
     el.settings.hidden = true;
     el.menuButton.setAttribute("aria-expanded", "false");
     el.menuButton.focus();
     return;
   }
-  const target = event.target;
-  if (
-    el.game.hidden ||
-    !el.outcome.hidden ||
-    !el.settings.hidden ||
-    target.closest(
-      "button, textarea, input, select, [contenteditable], a[href]",
-    )
-  )
-    return;
-  if (event.key === " " && !event.repeat) {
+  if (action === "advance") {
     event.preventDefault();
     advance();
   }
-  if (/^[1-3]$/.test(event.key) && game.actionsUnlocked && game.choices)
-    el.choiceList.children[Number(event.key) - 1]?.click();
+  if (Number.isInteger(action)) el.choiceList.children[action]?.click();
 });
 el.menuButton.addEventListener("click", () => {
   el.settings.hidden = !el.settings.hidden;

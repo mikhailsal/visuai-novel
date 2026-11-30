@@ -1,5 +1,6 @@
 /* global document, window */
 import { createArtwork } from "./artwork.js";
+import { displayedTurn } from "./replay.js";
 
 export function createSceneUi(deps) {
   const art = createArtwork(deps);
@@ -15,13 +16,14 @@ function updateState({ el, game, problem, status }, render, state) {
   game.state = state;
   document.title = `${state.title || "Визуальная новелла"} — визуальная новелла`;
   el.gameTitle.textContent = state.title || "Ночная смена";
-  el.welcomeCopy.textContent = state.step || "История рождается по ходу игры.";
-  const visibleTurn = game.stage?.turn ?? state.turn ?? 1;
+  if (state.phase === "idle")
+    el.welcomeCopy.textContent =
+      state.step || "История рождается по ходу игры.";
+  const visibleTurn = displayedTurn(game.stage, state.turn);
   el.turnLabel.textContent = turnLabel(visibleTurn, state.turnLimit);
   el.promiseCount.textContent = `Обещания: ${state.openPromises || 0}`;
   el.startButton.textContent =
     state.phase === "error" ? "Повторить подготовку" : "Начать игру";
-  updateArtStatus(el);
   const artwork = render();
   if (state.phase === "playing") {
     showPlaying(el, game, status);
@@ -33,10 +35,6 @@ function updateState({ el, game, problem, status }, render, state) {
   if (state.phase === "idle")
     status(state.step || "Можно начать новую историю.");
   if (state.phase === "error") showError(el, state, problem, status);
-}
-
-function updateArtStatus(el) {
-  el.artProgress.hidden = true;
 }
 
 function turnLabel(turn, turnLimit) {
@@ -132,6 +130,7 @@ function createOutcome({ el, enabled, game, music, saveCursor }) {
     el.outcomeText.textContent = game.outcome;
     el.outcome.hidden = false;
     el.advanceHint.hidden = true;
+    el.restartButton.focus({ preventScroll: true });
     el.waiting.hidden = true;
     enabled(false);
     saveCursor(true);
@@ -146,7 +145,6 @@ export function elements() {
     "answer",
     "answer-button",
     "answer-form",
-    "art-progress",
     "backdrop",
     "cast",
     "choice-list",

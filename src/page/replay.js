@@ -69,3 +69,24 @@ export function replayAfter(events) {
     0,
   );
 }
+
+export function displayedTurn(stage, turn) {
+  return stage?.turn ?? turn ?? 1;
+}
+
+export function readerKeyAction(event, state) {
+  if (event.key === "Escape" && state.settingsVisible) return "close-settings";
+  if (
+    !state.gameVisible ||
+    state.settingsVisible ||
+    state.outcomeVisible ||
+    event.target.closest(
+      "button, textarea, input, select, [contenteditable], a[href]",
+    )
+  )
+    return null;
+  if (event.key === " " && !event.repeat) return "advance";
+  if (/^[1-3]$/.test(event.key) && state.actionsUnlocked && state.choices)
+    return Number(event.key) - 1;
+  return null;
+}
