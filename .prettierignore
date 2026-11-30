@@ -1,0 +1,8 @@
+dist/
+node_modules/
+.gstack/
+.mypy_cache/
+.ruff_cache/
+.venv/
+# Recorded experiment inputs and outputs retain their original formatting.
+spikes/

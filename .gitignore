@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.gstack/
+__pycache__/
+.mypy_cache/
+.ruff_cache/
+.venv/
+*.pyc
+# Local raw provider transcripts and session handles.
+spikes/**/logs/
+spikes/**/out/resume-sessions.json
+# Local experiment artifacts and machine-specific harness configurations.
+spikes/**/out/
+spikes/**/results-*.tsv
+spikes/text-latency/agy-ws/
+spikes/agy-rewind/

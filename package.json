@@ -1,0 +1,30 @@
+{
+  "name": "visuai-novel",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.22.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "npm run build --silent && node dist/server/index.js",
+    "check:types": "tsc --noEmit",
+    "check:lint": "eslint . --max-warnings 0",
+    "check:format": "prettier --check .",
+    "check:spikes": "ruff check spikes scripts && mypy spikes scripts && shellcheck .githooks/pre-push scripts/*.sh && find spikes -type f -name '*.sh' -exec shellcheck {} +",
+    "check:size": "node scripts/check-size.mjs && node --test scripts/check-size.test.mjs",
+    "check": "sh scripts/check.sh",
+    "hooks:install": "sh scripts/install-hooks.sh",
+    "test": "npm run build && node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "24.19.4",
+    "eslint": "10.16.0",
+    "globals": "17.14.0",
+    "prettier": "3.10.1",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.74.0"
+  }
+}

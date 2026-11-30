@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "limits": {
+    "source": 500,
+    "test": 1000,
+    "function": 80
+  },
+  "exceptions": {
+    "source": {},
+    "test": {},
+    "function": {}
+  }
+}
