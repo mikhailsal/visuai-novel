@@ -261,7 +261,7 @@ test("a stage background starts when a shared visible neutral remains active", a
   await until(() => calls.includes("shed"));
   assert.ok(!calls.includes("hangar"));
   art.update(w, [], { place: "hangar", time: "night", cast: ["Вера"] });
-  await until(() => calls.includes("hangar"));
+  await until(() => Boolean(art.describe().backgrounds["hangar@night"]));
 });
 
 test("retry exhaustion opens a changed stage with an unattempted large cast", async (t) => {
