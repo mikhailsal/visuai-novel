@@ -38,6 +38,10 @@ test("six recorded scenes prepare, stream, register new art, and reopen at the f
   const saved = JSON.parse(await readFile(join(root, "current.json"), "utf8"));
   const files = locations(root, saved);
   let state = await settled(runtime, 1);
+  assert.deepEqual(
+    state.events.find((event) => event.data.kind === "stage").data.music,
+    ["тишина"],
+  );
   assert.equal(state.events.filter((e) => e.data.kind === "line").length, 10);
   assert.deepEqual(
     state.events
