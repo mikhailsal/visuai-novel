@@ -176,7 +176,7 @@ export class AgyNarrator implements Staging {
 export function turnPrompt(
   context: TurnContext,
   input: PlayerInput,
-  includeVisualCards = context.rebuild !== undefined,
+  resuming = false,
 ): string {
   const promises =
     context.openPromises.length === 0
@@ -188,12 +188,14 @@ export function turnPrompt(
       : `Ход ${String(context.turnNumber)} из ${String(context.totalTurns)}. История продолжается. Напиши следующую сцену с тремя вариантами выбора; финал только на последнем ходу.`;
   const rebuild = context.rebuild === undefined ? "" : `${context.rebuild}\n\n`;
   const foundation = input.kind === "opening" ? foundationContext(context) : "";
-  const visuals =
-    includeVisualCards && input.kind !== "opening" ? visualCards(context) : "";
+  const references =
+    (resuming || context.rebuild !== undefined) && input.kind !== "opening"
+      ? sceneReferences(context)
+      : "";
   const savedViews = context.backdrops?.length
     ? `Уже нарисованные варианты мест. Если обстановка осталась такой же, повтори look дословно в background_look, чтобы использовать готовую иллюстрацию. Для обычного вида из карточки опусти background_look.\n${JSON.stringify(context.backdrops)}\n`
     : "";
-  return `${rebuild}${context.catchup ?? ""}${visuals}${foundation}${savedViews}${actionPrompt(input)}${promises}${ending}`;
+  return `${rebuild}${context.catchup ?? ""}${references}${foundation}${savedViews}${actionPrompt(input)}${promises}${ending}`;
 }
 
 function foundationContext(context: TurnContext): string {
@@ -203,11 +205,10 @@ function foundationContext(context: TurnContext): string {
     story === undefined
       ? ""
       : `\nТайна, игроку не показывается:\n${story.secret}\n\nНачало: ${story.opening}\n\n`;
-  return `Заметки автора:\n${world.notes}\n${visualCards(context)}\nМетки музыки: ${world.musicTags.join(", ")}${storyText}`;
+  return `Заметки автора:\n${world.notes}\n${sceneReferences(context)}${storyText}`;
 }
 
-/** Compact, canonical art references, supplied only when a conversation lacks them. */
-function visualCards(context: TurnContext): string {
+function sceneReferences(context: TurnContext): string {
   const { world } = context;
   const style =
     world.style === undefined ? "" : `Стиль изображений: ${world.style}\n`;
@@ -215,7 +216,7 @@ function visualCards(context: TurnContext): string {
   const places = world.places.map(placeCard).join("\n");
   const artRules =
     'Для уже изображённого места соблюдай детали карточки. Если обстановка существенно отличается, передай видимые изменения в stage.background_look. При первом упоминании нового персонажа закажи его портрет отдельной строкой {"kind":"portrait","name":"имя","look":"внешность"}, между stage и концом реплик. Включай в cast только присутствующих.';
-  return `${artRules}\n${style}Визуальные карточки героев:\n${heroes}\n\nВизуальные карточки мест:\n${places}\n\n`;
+  return `${artRules}\n${style}Визуальные карточки героев:\n${heroes}\n\nВизуальные карточки мест:\n${places}\n\nМетки музыки: ${world.musicTags.join(", ")}\n\n`;
 }
 
 function actionPrompt(input: PlayerInput): string {
@@ -276,7 +277,7 @@ const NARRATOR_RULES = `Ты рассказчик визуальной нове�
 {"kind":"memory","summary":"одно-два предложения: что произошло в этом фрагменте","facts":["новый факт о мире"],"promises":[{"who":"кто","to":"кому","what":"что обещано в этом фрагменте"}],"resolved":[{"id":"номер открытого обещания","state":"kept или broken"}]}
 Строка stage одна и идёт первой. После неё можно прислать portrait и строки line в любом порядке. Строк line от 8 до 10, по одной реплике в каждой. Строка choices одна, за ней одна строка memory.
 Правила:
-- background и time только из списка готовых мест; cast только из героев; music только из меток. Метки music выбирай по сцене, а не по времени суток: «тайна», «тревога» и «опасность» только для реального напряжения; «тепло», «надежда» и «размышление» для тёплой или созерцательной сцены; «дождь», «ночь» и «спокойствие» для спокойного фона. «тишина» означает отсутствие музыки: ставь только ["тишина"], не сочетай с другими метками. В первой тихой вводной сцене по умолчанию используй ["тишина"]; музыку ставь там только при сразу ощутимом напряжении или движении.
+- background и time только из списка готовых мест; cast только из героев; music только из списка «Метки музыки». Выбирай метки по тому, что переживает игрок. Например, когда сторож впервые говорит по душам, подходят «доверие» и «тепло», при разборе старых записей — «исследование» и «сосредоточенность», перед отъездом — «отъезд» и «предвкушение». Метки «тайна», «тревога» и «опасность» уместны только при реальном напряжении. В первой тихой вводной сцене по умолчанию используй ["тишина"]; музыку ставь там только при сразу ощутимом напряжении или движении. «тишина» всегда ставится отдельно.
 - background_look допускается только для заметно изменённого вида уже готового background: коротко и конкретно опиши освещение, погоду, разрушения или обстановку для художника. Для канонического вида поля нет (или оно null). Это не новое место и может сочетаться с request_image нового героя.
 - Когда впервые по-настоящему упоминаешь нового названного человека — даже если он пока не в кадре, не входит в cast и о нём только говорят, — сразу добавь одну строку {"kind":"portrait","name":"имя","look":"внешность для художника"}. Так портрет начнёт готовиться заранее. До физического появления не добавляй этого человека в cast. portrait можно повторить как безвредную подсказку при повторе, восстановлении или для знакомого героя вне кадра. Для нового героя используй portrait, а request_image hero оставлен только для совместимости; request_image используй для нового места или известного места в новом времени суток: {"kind":"place","id":"латиницей","name":"название","look":"описание для художника","time":"время суток"}. Иначе request_image равен null.
 - line говорят только герои сцены или Рассказчик; expression только из поз героя. Первые реплики первой сцены объясняют, кто игрок, где он и что происходит.

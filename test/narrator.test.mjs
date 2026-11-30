@@ -358,14 +358,20 @@ test("narrator persists, resumes, and rebuilds a session at a turn boundary", as
   assert.equal(writer.opens.length, 1);
   await narrator.close("game-1");
   const reopenedNarrator = new AgyNarrator({ writer });
+  const updatedWorld = { ...world, musicTags: [...world.musicTags, "доверие"] };
   await consume(
-    reopenedNarrator.playTurn(resumed, { kind: "typed", text: "Жду." }),
+    reopenedNarrator.playTurn(
+      { ...resumed, world: updatedWorld },
+      { kind: "typed", text: "Жду." },
+    ),
   );
   assert.equal(writer.opens[1].conversationId, "fake");
+  assert.match(writer.prompts.at(-1), /Метки музыки: дождь, доверие/u);
   const rebuilt = {
     ...context(),
     turnNumber: 2,
     totalTurns: 3,
+    world: updatedWorld,
     rebuild: "Долговечная память: только сыгранные события.",
   };
   await consume(
@@ -373,6 +379,7 @@ test("narrator persists, resumes, and rebuilds a session at a turn boundary", as
   );
   assert.equal(writer.opens[2].conversationId, undefined);
   assert.match(writer.prompts.at(-1), /^Долговечная память/u);
+  assert.match(writer.prompts.at(-1), /Метки музыки: дождь, доверие/u);
 });
 
 test("world preparation can repair an ambiguous cast in one turn", async () => {

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readdirSync } from "node:fs";
 import test from "node:test";
 import { selectTrack, tracks } from "../src/music/selector.js";
 
@@ -16,6 +17,19 @@ test("music selector gives silence precedence and retains unknown scenes", () =>
   assert.equal(selectTrack(["неизвестная метка"]), undefined);
 });
 
+test("Atlas loops follow the action within the same night setting", () => {
+  for (const [moods, id] of [
+    [["ночь", "размышление"], "after-the-rain"],
+    [["ночь", "доверие", "тепло"], "night-guard-tea"],
+    [["ночь", "дружба", "тепло"], "clubroom"],
+    [["ночь", "любопытство", "тайна"], "archive-key"],
+    [["ночь", "напряжение", "тревога"], "car-lights"],
+    [["ночь", "отъезд", "надежда"], "first-tram"],
+  ]) {
+    assert.equal(selectTrack(moods).id, id);
+  }
+});
+
 test("music selector resolves equal semantic scores by catalogue order", () => {
   const tie = [
     { id: "first", moods: ["тишина-внутри"], weights: { "тишина-внутри": 1 } },
@@ -25,10 +39,20 @@ test("music selector resolves equal semantic scores by catalogue order", () => {
 });
 
 test("catalogue records tempo, pulse, intensity, and mood for each bundled loop", () => {
+  const files = readdirSync(new URL("../src/music/", import.meta.url))
+    .filter((name) => name.endsWith(".ogg"))
+    .map((name) => "/music/" + name);
+  assert.deepEqual(tracks.map((track) => track.url).sort(), files.sort());
+  assert.equal(new Set(tracks.map((track) => track.id)).size, tracks.length);
   for (const track of tracks) {
     assert.equal(typeof track.tempo, "string");
     assert.equal(typeof track.pulse, "string");
     assert.equal(typeof track.intensity, "string");
     assert.ok(track.moods.length > 0);
+    assert.deepEqual(
+      Object.keys(track.weights).sort(),
+      [...track.moods].sort(),
+    );
+    assert.ok(Object.values(track.weights).every((weight) => weight > 0));
   }
 });

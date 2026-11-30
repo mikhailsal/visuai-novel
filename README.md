@@ -15,7 +15,7 @@ npm start
 
 Open the loopback URL printed in your terminal. Choose **Начать игру** to prepare the world, cast and opening. The narrator writes while the illustrator draws. If the illustrator is unavailable, you can still read. When a scene changes, the previous illustration stays visible until the next one is ready. After three consecutive failed batches the illustrator pauses. Restarting the server retries missing pictures. In a scene, click the dialogue panel or press **Space** to read. The final line reveals the suggested actions and custom reply together. A choice plays its saved reaction while the next scene is being written. Once a scene opens, all its dialogue is ready to read. The illustrator can start a portrait when someone is first mentioned. If you reach that character before the picture is ready, their place in the scene shows its status. Music and sound controls are in the scene.
 
-The three music loops come from GeoAISsr. The sound effects are synthesized for this game. See [music credits](src/music/ATTRIBUTION.md).
+The soundtrack includes 11 Atlas Loop Lab tracks and three GeoAISsr tracks. The game chooses a loop from the scene’s mood tags and synthesizes the sound effects during playback. See [music credits](src/music/ATTRIBUTION.md).
 
 ## Saves and local settings
 
