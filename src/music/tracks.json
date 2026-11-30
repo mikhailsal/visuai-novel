@@ -1,0 +1,17 @@
+[
+  {
+    "id": "horizon",
+    "url": "/music/round-loop-horizon.ogg",
+    "moods": ["дождь", "ночь", "спокойствие"]
+  },
+  {
+    "id": "voyage",
+    "url": "/music/round-loop-voyage.ogg",
+    "moods": ["тепло", "надежда", "размышление"]
+  },
+  {
+    "id": "suspense",
+    "url": "/music/round-loop-suspense.ogg",
+    "moods": ["тревога", "тайна", "опасность"]
+  }
+]

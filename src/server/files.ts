@@ -1,0 +1,135 @@
+import { mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
+import { randomUUID, createHash } from "node:crypto";
+import { dirname, join } from "node:path";
+import type { World, Story } from "../prep/index.js";
+import type { ImageRequest, WorldContext } from "../staging/index.js";
+import { filename } from "../artist/jobs.js";
+import { HttpError, type Body } from "./http.js";
+
+export function readJson(path: string): unknown {
+  try {
+    return JSON.parse(readFileSync(path, "utf8")) as unknown;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+export function atomicJson(path: string, data: unknown) {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const temp = path + "." + randomUUID() + ".tmp";
+  writeFileSync(temp, JSON.stringify(data, null, 2), { mode: 0o600 });
+  renameSync(temp, path);
+}
+export interface Run {
+  id: string;
+  notes: string;
+  title: string;
+  world: string;
+  turnLimit: number;
+}
+export function newRun(body: Body, notesPath: string): Run {
+  const supplied = body.notes;
+  const notes =
+    supplied === undefined || (typeof supplied === "string" && !supplied.trim())
+      ? readFileSync(notesPath, "utf8")
+      : supplied;
+  if (typeof notes !== "string" || !notes.trim() || notes.length > 32_000)
+    throw new HttpError(400, "Проверьте заметки о мире.");
+  const title = body.title ?? /^#\s+(.+)/mu.exec(notes)?.[1] ?? "Новая история";
+  if (typeof title !== "string" || !title.trim() || title.length > 120)
+    throw new HttpError(400, "Проверьте название истории.");
+  const turnLimit = body.turnLimit ?? 40;
+  if (
+    typeof turnLimit !== "number" ||
+    !Number.isInteger(turnLimit) ||
+    turnLimit < 1 ||
+    turnLimit > 120
+  )
+    throw new HttpError(400, "Длина истории — от 1 до 120 ходов.");
+  return {
+    id: randomUUID(),
+    notes,
+    title,
+    world: createHash("sha256").update(notes).digest("hex"),
+    turnLimit,
+  };
+}
+export function locations(root: string, run: Run) {
+  const world = join(root, "worlds", run.world);
+  const game = join(root, "games", run.id);
+  return {
+    world: join(world, "world.json"),
+    art: join(world, "images"),
+    game,
+    db: join(game, "game.sqlite"),
+    story: join(game, "story.json"),
+    journal: join(game, "timings.jsonl"),
+  };
+}
+
+export function worldContext(
+  run: Run,
+  world: World,
+  story: Story,
+  musicTags: string[],
+): WorldContext {
+  return {
+    notes: run.notes,
+    heroes: world.heroes.map(({ id, name, poses, speech, samples, wants }) => ({
+      id,
+      name,
+      poses,
+      speech,
+      samples,
+      wants,
+    })),
+    places: world.places.map(({ id, name, times }) => ({ id, name, times })),
+    musicTags,
+    story: {
+      notes: run.notes,
+      opening: JSON.stringify(story.opening),
+      secret: JSON.stringify(story.secret),
+      knownBy: [...new Set(story.secret.flatMap((s) => s.known_by))],
+      outcomes: [],
+    },
+  };
+}
+
+export function applyRequests(world: World, requests: ImageRequest[]) {
+  const priority: string[] = [];
+  for (const request of requests) {
+    if (request.kind === "place") {
+      const p = world.places.find((p) => p.id === request.id);
+      if (p?.times.includes(request.time)) continue;
+      if (p) p.times.push(request.time);
+      else
+        world.places.push({
+          id: request.id,
+          name: request.name,
+          look: request.look,
+          times: [request.time],
+        });
+      priority.push(
+        filename({ kind: "place", subject: request.id, variant: request.time }),
+      );
+    } else {
+      if (world.heroes.some((h) => h.name === request.name)) continue;
+      const id =
+        "hero-" +
+        createHash("sha256").update(request.name).digest("hex").slice(0, 16);
+      world.heroes.push({
+        id,
+        name: request.name,
+        look: request.look,
+        speech: "",
+        samples: [],
+        wants: "",
+        poses: ["neutral"],
+      });
+      priority.push(
+        filename({ kind: "hero", subject: request.name, variant: "neutral" }),
+      );
+    }
+  }
+  return priority;
+}

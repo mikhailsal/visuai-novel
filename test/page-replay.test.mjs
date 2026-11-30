@@ -1,0 +1,145 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  actionWasReconciled,
+  forgetAction,
+  pendingAction,
+  pendingActions,
+  readableIndex,
+  rememberAction,
+  replayAfter,
+} from "../src/page/replay.js";
+
+function storage() {
+  const values = new Map();
+  return {
+    get length() {
+      return values.size;
+    },
+    getItem: (key) => values.get(key) ?? null,
+    key: (index) => [...values.keys()][index] ?? null,
+    removeItem: (key) => values.delete(key),
+    setItem: (key, value) => values.set(key, value),
+  };
+}
+
+test("a pending action survives reload and is scoped to its game and turn", () => {
+  const session = storage();
+  const action = {
+    gameId: "depot",
+    turn: 3,
+    key: "once",
+    text: "  verbatim  ",
+  };
+  rememberAction(session, action);
+  assert.deepEqual(pendingAction(session, "depot", 3), action);
+  assert.equal(pendingAction(session, "depot", 4), null);
+  assert.equal(pendingAction(session, "other", 3), null);
+  assert.deepEqual(pendingActions(session, "depot"), [action]);
+  forgetAction(session, action);
+  assert.equal(pendingAction(session, "depot", 3), null);
+});
+
+test("a snapshot reconciles a lost submission without resending it", () => {
+  const action = { gameId: "depot", turn: 3, key: "once", choice: 1 };
+  assert.equal(
+    actionWasReconciled(action, { gameId: "depot", turn: 3 }),
+    false,
+  );
+  assert.equal(actionWasReconciled(action, { gameId: "depot", turn: 4 }), true);
+  assert.equal(
+    actionWasReconciled(action, { gameId: "other", turn: 4 }),
+    false,
+  );
+});
+
+test("the durable action retains the exact idempotency payload for recovery", () => {
+  const session = storage();
+  const action = {
+    gameId: "depot",
+    turn: 3,
+    key: "same-key-after-a-network-loss",
+    text: "  Do not normalize this draft.  ",
+  };
+  rememberAction(session, action);
+  assert.deepEqual(pendingAction(session, "depot", 3), action);
+});
+
+test("read cursor indexes all readable events, including child-turn reactions", () => {
+  const events = [
+    { id: 1, turn: 1, data: { kind: "stage" } },
+    { id: 2, turn: 1, data: { kind: "line" } },
+    { id: 3, turn: 1, data: { kind: "choices" } },
+    { id: 4, turn: 2, data: { kind: "reaction" } },
+    { id: 5, turn: 2, data: { kind: "line" } },
+    { id: 6, turn: 2, data: { kind: "end" } },
+  ];
+  assert.equal(readableIndex(events, 4), 0);
+  assert.equal(readableIndex(events, 5), 1);
+  assert.equal(readableIndex(events, 6), 2);
+  assert.equal(replayAfter(events), 6);
+});
+
+test("reloading a saved child-turn reaction restores its old stage and retains the next stage and ending", async () => {
+  const { restoreScene } = await import("../src/page/replay-player.js");
+  const previousStage = { id: 1, turn: 1, data: { kind: "stage" } };
+  const events = [
+    "reaction",
+    "reaction",
+    "stage",
+    "line",
+    "end",
+    "accepted",
+  ].map((kind, i) => ({
+    id: 20 + i,
+    turn: 2,
+    data: kind === "end" ? { kind, outcome: "Home." } : { kind },
+  }));
+  const game = { events: new Set(), eventRows: new Map() };
+  const state = { previousStage, events, cursor: { index: 1, turn: 2 } };
+  const seen = [];
+  restoreScene(
+    game,
+    state,
+    (event) => seen.push(event.id),
+    (event) => seen.push(event.id),
+    assert.fail,
+    assert.fail,
+  );
+  assert.deepEqual(seen, [1, 21]);
+  assert.deepEqual(
+    game.lines.map((e) => e.id),
+    [23],
+  );
+  assert.equal(game.pendingStage.id, 22);
+  assert.equal(game.outcome, "Home.");
+  assert.equal(replayAfter([...game.eventRows.values()]), 25);
+});
+
+test("a committed submission clears the stale delivery error and unlocks the scene", async (t) => {
+  const { reconcileAction } = await import("../src/page/replay-player.js");
+  const session = storage();
+  t.mock.method(session, "removeItem");
+  Object.defineProperty(globalThis, "sessionStorage", {
+    value: session,
+    configurable: true,
+  });
+  t.after(() => Reflect.deleteProperty(globalThis, "sessionStorage"));
+  const action = rememberAction(session, {
+    gameId: "depot",
+    turn: 3,
+    key: "once",
+    text: "reply",
+  });
+  const game = { pendingAction: action, submitting: false };
+  let cleared = 0;
+  reconcileAction(
+    game,
+    { gameId: "depot", turn: 4 },
+    assert.fail,
+    () => cleared++,
+  );
+  assert.equal(game.pendingAction, null);
+  assert.equal(cleared, 1);
+  assert.equal(session.removeItem.mock.callCount(), 1);
+});

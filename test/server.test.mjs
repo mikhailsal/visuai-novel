@@ -1,16 +1,26 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import test from "node:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { once } from "node:events";
 
 test("the server serves the start page on an ephemeral loopback port", async (t) => {
+  const data = await mkdtemp(join(tmpdir(), "novel-server-"));
   const server = spawn(process.execPath, ["dist/server/index.js"], {
     cwd: process.cwd(),
-    env: { ...process.env, PORT: "0" },
+    env: { ...process.env, PORT: "0", VN_DATA_DIR: data },
     stdio: ["ignore", "pipe", "pipe"],
   });
 
-  t.after(() => {
-    server.kill();
+  t.after(async () => {
+    if (server.exitCode === null && server.signalCode === null) {
+      const ended = once(server, "close");
+      server.kill();
+      await ended;
+    }
+    await rm(data, { recursive: true, force: true });
   });
 
   const url = await getStartupUrl(server);
@@ -39,7 +49,14 @@ function getStartupUrl(server) {
     }, 5_000);
 
     server.once("error", reject);
-    server.stderr.once("data", (chunk) => reject(new Error(chunk.toString())));
+    let errors = "";
+    server.stderr.on("data", (chunk) => {
+      errors += chunk.toString();
+    });
+    server.once("exit", () => {
+      clearTimeout(timeout);
+      reject(new Error(errors || "Server exited before opening."));
+    });
     server.stdout.on("data", (chunk) => {
       const match = chunk.toString().match(/http:\/\/127\.0\.0\.1:\d+\//);
 

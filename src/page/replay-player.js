@@ -1,0 +1,85 @@
+/* global EventSource */
+
+import {
+  actionWasReconciled,
+  forgetAction,
+  pendingAction,
+  pendingActions,
+  replayAfter,
+} from "./replay.js";
+
+const readable = (event) =>
+  ["line", "reaction", "end"].includes(event.data.kind);
+const idOf = (event) => Number(event.id) || 0;
+
+export function connect(game, accept, problem) {
+  game.source?.close();
+  game.source = new EventSource(
+    `/api/events?after=${replayAfter([...game.eventRows.values()])}`,
+  );
+  game.source.addEventListener("message", (message) => {
+    try {
+      accept(JSON.parse(message.data));
+    } catch {
+      problem("Сервер прислал непонятное событие.", true);
+    }
+  });
+}
+
+// Restore from the same atomic snapshot as the reading position, then subscribe after its last event.
+export function restoreScene(game, state, stage, showLine, outcome, accept) {
+  const events = state.events || [];
+  const rows = events.filter(readable);
+  const current = rows[state.cursor?.index ?? 0];
+  game.pendingStage = null;
+  game.choices = null;
+  game.outcome = null;
+  if (!current) {
+    if (state.previousStage) stage(state.previousStage);
+    events.forEach((event) => accept(event));
+    return;
+  }
+  for (const event of events) {
+    game.events.add(idOf(event));
+    game.eventRows.set(idOf(event), event);
+  }
+  const scene = events.find((e) => e.data.kind === "stage");
+  const reaction = current.data.kind === "reaction";
+  const visible = reaction ? state.previousStage : scene;
+  if (visible) stage(visible);
+  if (reaction) game.pendingStage = scene;
+  const after = rows.slice(rows.indexOf(current) + 1);
+  game.lines = after.filter((e) => e.data.kind !== "end");
+  const terminal = events.find((e) => ["choices", "end"].includes(e.data.kind));
+  game.choices = terminal?.data.choices ?? null;
+  game.outcome = terminal?.data.outcome ?? null;
+  if (current.data.kind === "end") {
+    game.current = current;
+    outcome();
+  } else showLine(current);
+  const error = events.at(-1);
+  if (error?.data.kind === "retry") {
+    game.events.delete(idOf(error));
+    accept(error);
+  }
+}
+
+export function reconcileAction(game, state, problem, clearProblem) {
+  const action =
+    game.pendingAction ??
+    pendingAction(sessionStorage, state.gameId, state.turn) ??
+    pendingActions(sessionStorage, state.gameId)[0];
+  if (!action) return;
+  if (actionWasReconciled(action, state)) {
+    forgetAction(sessionStorage, action);
+    game.pendingAction = null;
+    if (!game.failedTurn) clearProblem();
+    return;
+  }
+  game.pendingAction = action;
+  if (!game.submitting)
+    problem(
+      "Связь прервалась после действия. Проверьте продолжение или повторите восстановление.",
+      true,
+    );
+}
