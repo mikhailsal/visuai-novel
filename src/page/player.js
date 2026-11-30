@@ -173,7 +173,7 @@ function advance() {
   }
 }
 function choose(index) {
-  if (game.choices?.[index] && !game.submitting)
+  if (game.actionsUnlocked && game.choices?.[index] && !game.submitting)
     return submit({ choice: index });
 }
 function sendText(text) {
@@ -189,6 +189,7 @@ async function submit(input) {
   el.actions.hidden = true;
   game.current = null;
   game.awaitingContent = true;
+  el.waiting.hidden = false;
   if ("choice" in input) game.reactionAt = performance.now();
   enabled(false);
   const action = rememberAction(sessionStorage, {
@@ -269,8 +270,14 @@ function accept(event) {
   if (data.kind === "choices") {
     if (event.turn !== (game.pendingStage?.turn ?? game.turn)) return;
     game.choices = data.choices || [];
-    if ((!game.current || game.awaitingContent) && !game.lines.length)
+    if (
+      game.awaitingContent &&
+      game.current?.turn === event.turn &&
+      !game.lines.length
+    ) {
+      game.actionsUnlocked = true;
       renderChoices();
+    }
     return;
   }
   if (data.kind === "end") {
@@ -333,10 +340,8 @@ async function refresh() {
       ["idle", "error"].includes(state.phase)
     )
       status(game.startStatus);
-    if (state.phase === "preparing") game.preparing = true;
     if (game.startResponse && state.phase !== "preparing") {
       game.starting = false;
-      game.preparing = false;
       game.startResponse = false;
       game.startStatus = null;
     }
