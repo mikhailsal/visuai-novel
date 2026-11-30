@@ -56,6 +56,32 @@ export function draft(
   };
 }
 
+/** Past illustrated changes that can be reused verbatim on a return visit. */
+export function rememberedBackdrops(database: DatabaseSync, gameId: string) {
+  const views = new Map<
+    string,
+    { place: string; time: string; look: string }
+  >();
+  for (const row of database
+    .prepare(
+      `SELECT json_extract(e.public_json,'$.background') AS place,
+            json_extract(e.public_json,'$.time') AS time,
+            json_extract(e.public_json,'$.background_look') AS look
+       FROM turn_events e JOIN turns t ON t.id=e.turn_id
+       WHERE t.game_id=? AND t.status='complete' AND e.kind='stage'
+         AND json_type(e.public_json,'$.background_look')='text' ORDER BY e.id`,
+    )
+    .all(gameId)) {
+    const view = {
+      place: text(row.place),
+      time: text(row.time),
+      look: text(row.look),
+    };
+    views.set(JSON.stringify([view.place, view.time]), view);
+  }
+  return [...views.values()];
+}
+
 export function catchup(database: DatabaseSync, gameId: string, after: number) {
   const turns = completed(database, gameId, after);
   return (

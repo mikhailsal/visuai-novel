@@ -13,7 +13,7 @@ npm ci
 npm start
 ```
 
-Open the loopback URL printed in your terminal. Choose **Начать игру** to prepare the world, cast and opening. The narrator writes while the illustrator draws. If the illustrator is unavailable, you can still read. When a scene changes, the previous illustration stays visible until the next one is ready. After three consecutive failed batches the illustrator pauses. Restarting the server retries missing pictures. In a scene, click the dialogue panel or press **Space** to read. Advance past the final line to reveal both the suggested actions and the field for your own reply. A choice plays its saved reaction while the narrator writes the next scene. Music and sound controls are in the scene.
+Open the loopback URL printed in your terminal. Choose **Начать игру** to prepare the world, cast and opening. The narrator writes while the illustrator draws. If the illustrator is unavailable, you can still read. When a scene changes, the previous illustration stays visible until the next one is ready. After three consecutive failed batches the illustrator pauses. Restarting the server retries missing pictures. In a scene, click the dialogue panel or press **Space** to read. The final line reveals the suggested actions and custom reply together. A choice plays its saved reaction while the next scene is being written. Once a scene opens, all its dialogue is ready to read. The illustrator can start a portrait when someone is first mentioned. If you reach that character before the picture is ready, their place in the scene shows its status. Music and sound controls are in the scene.
 
 The three music loops come from GeoAISsr. The sound effects are synthesized for this game. See [music credits](src/music/ATTRIBUTION.md).
 

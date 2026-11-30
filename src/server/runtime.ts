@@ -12,7 +12,7 @@ import {
 import { StoryStore, type PublicEvent } from "../store/index.js";
 import { StoryEngine } from "../engine/index.js";
 import { scenePictures } from "../artist/jobs.js";
-import { recordArtRequest } from "../store/event-rows.js";
+import { readPlayableEvents, recordArtRequest } from "../store/event-rows.js";
 import { Gallery } from "../artist/index.js";
 import { codexRenderer, type Renderer } from "../artist/render.js";
 import {
@@ -235,7 +235,7 @@ export class Runtime implements Application {
 
   events(after: number) {
     const p = this.play;
-    return p ? p.engine.readEvents(p.run.id, after) : [];
+    return p ? readPlayableEvents(p.store.database, p.run.id, after) : [];
   }
   artDirectory() {
     return this.play?.files.art;
@@ -262,7 +262,9 @@ export class Runtime implements Application {
       game.currentTurnId === null
         ? 0
         : p.store.getTurn(game.currentTurnId).number;
-    const events = p.engine.readEvents(p.run.id, 0, turn);
+    const raw = p.engine.readEvents(p.run.id, 0, turn);
+    this.syncArtwork(p, raw);
+    const events = readPlayableEvents(p.store.database, p.run.id, 0, turn);
     const cursorId = p.engine.readCursor(p.run.id);
     const rows = events.filter(readable);
     const index = rows.findIndex((e) => e.id === cursorId);
@@ -270,7 +272,6 @@ export class Runtime implements Application {
       index === -1
         ? null
         : { turn, index, outcome: rows[index]?.data.kind === "end" };
-    this.syncArtwork(p, events);
     const previousStage =
       turn > 1
         ? p.engine

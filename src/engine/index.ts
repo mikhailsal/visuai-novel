@@ -1,4 +1,4 @@
-import { catchup } from "../store/rebuild.js";
+import { catchup, rememberedBackdrops } from "../store/rebuild.js";
 import { needsRebuild } from "../sessions/index.js";
 import type {
   PlayerInput,
@@ -216,6 +216,7 @@ export class StoryEngine {
       turnNumber: turn.number,
       totalTurns: game.totalTurns,
       world: game.world,
+      backdrops: rememberedBackdrops(this.store.database, game.id),
       openPromises: this.store.getOpenPromises(game.id),
       ...(needsRebuild(turn.number, session)
         ? { rebuild: this.store.getRebuildContext(game.id) }

@@ -235,6 +235,7 @@ test("a newly shown background preempts stale active artwork instead of waiting 
   await until(() => calls.length === 3);
   art.update(w, [], { place: "hangar", time: "night", cast: [] });
   await until(() => calls.includes("hangar"));
+  await until(() => Boolean(art.describe().backgrounds["hangar@night"]));
   assert.equal(art.describe().failed, 0);
 });
 test("a stage background starts when a shared visible neutral remains active", async (t) => {

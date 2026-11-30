@@ -27,24 +27,7 @@ export function readPublicEvents(
   afterId: number,
   turnNumber?: number,
 ): PublicEvent[] {
-  const filter = turnNumber === undefined ? "" : "AND t.number = ?";
-  const rows = database
-    .prepare(
-      `
-    SELECT e.id, t.number, e.public_json FROM turn_events e JOIN turns t ON t.id = e.turn_id
-    WHERE t.game_id = ? AND e.id > ? ${filter} AND e.public_json IS NOT NULL ORDER BY e.id
-  `,
-    )
-    .all(
-      ...(turnNumber === undefined
-        ? [gameId, afterId]
-        : [gameId, afterId, turnNumber]),
-    );
-  return rows.map((row) => ({
-    id: number(row.id),
-    turn: number(row.number),
-    data: publicData(text(row.public_json)),
-  }));
+  return readEvents(database, gameId, afterId, turnNumber, false);
 }
 
 /**
@@ -60,13 +43,30 @@ export function readPlayableEvents(
   afterId: number,
   turnNumber?: number,
 ): PublicEvent[] {
+  return readEvents(database, gameId, afterId, turnNumber, true);
+}
+
+function readEvents(
+  database: DatabaseSync,
+  gameId: string,
+  afterId: number,
+  turnNumber: number | undefined,
+  playable: boolean,
+) {
+  // A failed attempt releases its saved prefix. Its new repair lines remain
+  // buffered until that repair completes or publishes another retry marker.
+  const visibility = playable
+    ? `AND (t.status='complete' OR e.kind IN ('player','reaction')
+     OR (t.status='retry' AND e.id <= (SELECT MAX(marker.id) FROM turn_events marker
+           WHERE marker.turn_id=t.id AND marker.kind='retry')))`
+    : "";
   const filter = turnNumber === undefined ? "" : "AND t.number = ?";
   const rows = database
     .prepare(
       `
     SELECT e.id, t.number, e.public_json FROM turn_events e JOIN turns t ON t.id = e.turn_id
     WHERE t.game_id = ? AND e.id > ? ${filter} AND e.public_json IS NOT NULL
-      AND (t.status IN ('complete', 'retry') OR e.kind IN ('player', 'reaction'))
+      ${visibility}
     ORDER BY e.id
   `,
     )

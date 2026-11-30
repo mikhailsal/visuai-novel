@@ -17,11 +17,13 @@ const idOf = (event) => Number(event.id) || 0;
 export function connect(game, accept, problem) {
   game.source?.close();
   game.source = new EventSource(
-    `/api/events?after=${replayAfter([...game.eventRows.values()])}`,
+    `/api/events?batch=turn&after=${replayAfter([...game.eventRows.values()])}`,
   );
   game.source.addEventListener("message", (message) => {
     try {
-      accept(JSON.parse(message.data));
+      const packet = JSON.parse(message.data);
+      for (const event of Array.isArray(packet) ? packet : [packet])
+        accept(event);
     } catch {
       problem("Сервер прислал непонятное событие.", true);
     }

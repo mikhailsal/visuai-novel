@@ -190,7 +190,10 @@ export function turnPrompt(
   const foundation = input.kind === "opening" ? foundationContext(context) : "";
   const visuals =
     includeVisualCards && input.kind !== "opening" ? visualCards(context) : "";
-  return `${rebuild}${context.catchup ?? ""}${visuals}${foundation}${actionPrompt(input)}${promises}${ending}`;
+  const savedViews = context.backdrops?.length
+    ? `Уже нарисованные варианты мест. Если обстановка осталась такой же, повтори look дословно в background_look, чтобы использовать готовую иллюстрацию. Для обычного вида из карточки опусти background_look.\n${JSON.stringify(context.backdrops)}\n`
+    : "";
+  return `${rebuild}${context.catchup ?? ""}${visuals}${foundation}${savedViews}${actionPrompt(input)}${promises}${ending}`;
 }
 
 function foundationContext(context: TurnContext): string {

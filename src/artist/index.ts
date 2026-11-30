@@ -155,19 +155,10 @@ export class Gallery {
       backgrounds,
       heroes,
       portraitStatus: Object.fromEntries(
-        this.world.heroes.map((hero) => {
-          const neutral = filename({
-            kind: "hero",
-            subject: hero.name,
-            variant: "neutral",
-          });
-          const status = this.done.has(neutral)
-            ? "ready"
-            : !this.enabled || this.retriesExhausted
-              ? "unavailable"
-              : "pending";
-          return [hero.name, status];
-        }),
+        this.world.heroes.map((hero) => [
+          hero.name,
+          this.portraitStatus(hero.name),
+        ]),
       ),
       heroFraming: Object.fromEntries(
         Object.entries(heroes).map(([hero, poses]) => [
@@ -200,6 +191,12 @@ export class Gallery {
         ready: sceneReady,
       },
     };
+  }
+
+  private portraitStatus(name: string) {
+    const file = filename({ kind: "hero", subject: name, variant: "neutral" });
+    if (this.done.has(file)) return "ready";
+    return this.enabled && !this.retriesExhausted ? "pending" : "unavailable";
   }
 
   private focusedFiles() {

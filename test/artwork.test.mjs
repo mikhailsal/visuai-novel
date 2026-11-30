@@ -16,6 +16,32 @@ test("the hangar uses its available illustration, then the exact night setting",
   );
 });
 
+test("the matching set dressing wins over the base, including a restored reaction", () => {
+  const art = {
+    backgrounds: { "tram@night": "ordinary" },
+    scene: { key: "tram@night", backgroundLook: "bed", background: "sleeper" },
+    previousScene: {
+      key: "tram@night",
+      backgroundLook: "party",
+      background: "decorations",
+    },
+  };
+  const stage = { background: "tram", time: "night" };
+  assert.equal(sceneBackground(art, stage), "ordinary");
+  assert.equal(
+    sceneBackground(art, { ...stage, background_look: "bed" }),
+    "sleeper",
+  );
+  assert.equal(
+    sceneBackground(art, { ...stage, background_look: "party" }),
+    "decorations",
+  );
+  assert.equal(
+    sceneBackground(art, { ...stage, background_look: "unknown" }),
+    "ordinary",
+  );
+});
+
 test("stage changes keep the decoded frame and ignore superseded loads, even after retry", async (t) => {
   const loads = [];
   class Image {

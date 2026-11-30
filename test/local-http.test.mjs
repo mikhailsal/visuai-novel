@@ -100,3 +100,30 @@ test("SSE resumes strictly after Last-Event-ID and follows new events", async (t
   );
   controller.abort();
 });
+
+test("the browser can receive a whole turn in one reconnectable SSE message", async (t) => {
+  const { base, cookie, rows } = await fixture(t);
+  rows.push({ id: 4, turn: 2, data: { kind: "line", text: "next turn" } });
+  const controller = new AbortController();
+  t.after(() => controller.abort());
+  const res = await fetch(base + "/api/events?batch=turn&after=0", {
+    headers: { cookie },
+    signal: controller.signal,
+  });
+  const reader = res.body.getReader();
+  let wire = "";
+  while (!wire.includes("id: 4\n"))
+    wire += new TextDecoder().decode((await reader.read()).value);
+  const packets = [...wire.matchAll(/^data: (.+)$/gm)].map((m) =>
+    JSON.parse(m[1]),
+  );
+  assert.deepEqual(
+    packets.map((packet) => packet.map((e) => e.id)),
+    [[1, 2, 3], [4]],
+  );
+  assert.deepEqual(
+    [...wire.matchAll(/^id: (\d+)/gm)].map((m) => m[1]),
+    ["3", "4"],
+  );
+  controller.abort();
+});

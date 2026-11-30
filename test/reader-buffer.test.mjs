@@ -130,12 +130,17 @@ test("saved player and reaction events stay visible while their next card is hel
   const retry = readPlayableEvents(fixture.store.database, "game", cursor);
   assert.deepEqual(kinds(retry), ["player", "stage", "retry"]);
   const retryCursor = retry.at(-1).id;
+  fixture.store.appendStageEvent(typed.id, line);
+  assert.deepEqual(
+    readPlayableEvents(fixture.store.database, "game", retryCursor),
+    [],
+  );
   fixture.store.appendStageEvent(typed.id, choices);
   fixture.store.appendStageEvent(typed.id, memory);
   fixture.store.completeTurn(typed.id, null);
   assert.deepEqual(
     kinds(readPlayableEvents(fixture.store.database, "game", retryCursor)),
-    ["choices", "accepted"],
+    ["line", "choices", "accepted"],
   );
 
   fixture.reopen();
@@ -148,6 +153,7 @@ test("saved player and reaction events stay visible while their next card is hel
     "player",
     "stage",
     "retry",
+    "line",
     "choices",
     "accepted",
   ]);
@@ -155,7 +161,7 @@ test("saved player and reaction events stay visible while their next card is hel
     readPlayableEvents(fixture.store.database, "game", 0, 2).map(
       (event) => event.turn,
     ),
-    Array(5).fill(2),
+    Array(6).fill(2),
   );
 });
 

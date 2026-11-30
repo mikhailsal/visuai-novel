@@ -27,12 +27,26 @@ function json(res: ServerResponse, status: number, data: unknown) {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
   res.end(JSON.stringify(data));
 }
+function packets(rows: EventRow[], batch: boolean) {
+  const groups: EventRow[][] = [];
+  for (const row of rows) {
+    const previous = groups.at(-1);
+    if (batch && previous && previous[0]?.turn === row.turn) previous.push(row);
+    else groups.push([row]);
+  }
+  return groups;
+}
+
 function eventStream(
   req: IncomingMessage,
   res: ServerResponse,
   app: Application,
-  id: string,
+  url: URL,
 ) {
+  const id = String(
+    req.headers["last-event-id"] ?? url.searchParams.get("after") ?? "0",
+  );
+  const batch = url.searchParams.get("batch") === "turn";
   if (!/^\d{1,15}$/u.test(id))
     throw new HttpError(400, "Некорректный номер события.");
   let after = Number(id);
@@ -46,11 +60,17 @@ function eventStream(
   const send = () => {
     if (res.writableLength > 64_000) return;
     try {
-      for (const row of app.events(after)) {
+      for (const packet of packets(app.events(after), batch)) {
+        const lastRow = packet.at(-1);
+        if (!lastRow) continue;
         res.write(
-          "id: " + String(row.id) + "\ndata: " + JSON.stringify(row) + "\n\n",
+          "id: " +
+            String(lastRow.id) +
+            "\ndata: " +
+            JSON.stringify(batch ? packet : lastRow) +
+            "\n\n",
         );
-        after = row.id;
+        after = lastRow.id;
         last = Date.now();
         if (res.writableLength > 64_000) break;
       }
@@ -228,14 +248,7 @@ async function route({
       return;
     }
     if (path === "/api/events") {
-      eventStream(
-        req,
-        res,
-        app,
-        String(
-          req.headers["last-event-id"] ?? url.searchParams.get("after") ?? "0",
-        ),
-      );
+      eventStream(req, res, app, url);
       return;
     }
     const dir = app.artDirectory();

@@ -9,44 +9,13 @@ import { Runtime } from "../dist/server/runtime.js";
 const image = Buffer.from("RIFFxxxxWEBPfixture");
 
 test("an offstage portrait starts rendering before narration, stays private, and is ready for its altered later scene", async (t) => {
-  const tempRoot = resolve(".gstack/tmp");
-  await mkdir(tempRoot, { recursive: true });
-  const root = await mkdtemp(join(tempRoot, "illustrated-mention-"));
-  const opening = deferred();
-  const second = deferred();
-  const portrait = deferred();
-  let portraitStarted = false;
-  const staging = scriptedStaging({
-    opening: () => opening.promise,
-    second: () => second.promise,
-  });
-  const runtime = new Runtime({
-    root,
-    src: resolve("src"),
-    writer: preparationWriter(),
-    staging,
-    renderer: async (job) => {
-      if (job.kind === "hero" && job.subject === "Илья") {
-        portraitStarted = true;
-        await portrait.promise;
-      }
-      return image;
-    },
-  });
-  t.after(async () => {
-    // Never leave the runtime or Gallery waiting if an assertion aborts early.
-    opening.resolve();
-    second.resolve();
-    portrait.resolve();
-    await runtime.stop();
-    await rm(root, { recursive: true, force: true });
-  });
-
+  const { runtime, opening, second, portrait, started } =
+    await mentionRuntime(t);
   const { gameId } = runtime.command("start", {
     notes: "Тестовый мир",
     turnLimit: 2,
   });
-  await until(() => portraitStarted);
+  await until(started);
   const beforeLine = runtime.state();
   assert.equal(
     beforeLine.events.some((event) => event.data.kind === "portrait"),
@@ -100,6 +69,43 @@ test("an offstage portrait starts rendering before narration, stays private, and
   portrait.resolve();
   await until(() => runtime.state().art.portraitStatus?.["Илья"] === "ready");
 });
+
+async function mentionRuntime(t) {
+  const tempRoot = resolve(".gstack/tmp");
+  await mkdir(tempRoot, { recursive: true });
+  const root = await mkdtemp(join(tempRoot, "illustrated-mention-"));
+  const opening = deferred();
+  const second = deferred();
+  const portrait = deferred();
+  let portraitStarted = false;
+  const staging = scriptedStaging({
+    opening: () => opening.promise,
+    second: () => second.promise,
+  });
+  const runtime = new Runtime({
+    root,
+    src: resolve("src"),
+    writer: preparationWriter(),
+    staging,
+    renderer: async (job) => {
+      if (job.kind === "hero" && job.subject === "Илья") {
+        portraitStarted = true;
+        await portrait.promise;
+      }
+      return image;
+    },
+  });
+  t.after(async () => {
+    // Never leave the runtime or Gallery waiting if an assertion aborts early.
+    opening.resolve();
+    second.resolve();
+    portrait.resolve();
+    await runtime.stop();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  return { runtime, opening, second, portrait, started: () => portraitStarted };
+}
 
 function deferred() {
   let resolve;

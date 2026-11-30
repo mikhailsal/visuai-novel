@@ -94,6 +94,7 @@ export type TurnContext = {
   turnNumber: number;
   totalTurns: number;
   world: WorldContext;
+  backdrops?: { place: string; time: string; look: string }[];
   openPromises: OpenPromise[];
   rebuild?: string;
   catchup?: string;
