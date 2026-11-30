@@ -79,11 +79,7 @@ function showPlayerQuote(text, turn) {
 }
 function clearProblem() {
   el.error.hidden = true;
-  if (
-    game.actionsUnlocked &&
-    game.choices &&
-    el.choiceList.childElementCount
-  )
+  if (game.actionsUnlocked && game.choices && el.choiceList.childElementCount)
     enabled(true);
 }
 function saveCursor(outcome) {
@@ -116,6 +112,7 @@ function renderChoices() {
   el.waiting.hidden = true;
   if (!game.choices || !game.actionsUnlocked) return;
   el.actions.hidden = false;
+  el.advanceHint.hidden = true;
   enabled(true);
   if (el.choiceList.childElementCount) return;
   game.choices.forEach((choice, index) => {
@@ -323,11 +320,18 @@ async function refresh() {
         !storedAction;
     }
     updateState(state);
+    if (
+      game.starting &&
+      !game.startResponse &&
+      ["idle", "error"].includes(state.phase)
+    )
+      status(game.startStatus);
     if (state.phase === "preparing") game.preparing = true;
     if (game.startResponse && state.phase !== "preparing") {
       game.starting = false;
       game.preparing = false;
       game.startResponse = false;
+      game.startStatus = null;
     }
     setStartBusy();
     const events = (state.events || []).sort((a, b) => idOf(a) - idOf(b));
@@ -395,9 +399,10 @@ el.startForm.addEventListener("submit", async (event) => {
   setStartBusy();
   try {
     const retry = game.state?.phase === "error";
-    status(
-      retry ? "Готовим историю заново…" : "Начинаем подготовку истории…",
-    );
+    game.startStatus = retry
+      ? "Готовим историю заново…"
+      : "Начинаем подготовку истории…";
+    status(game.startStatus);
     await api(retry ? "/api/retry" : "/api/start", {
       method: "POST",
       body: JSON.stringify({
@@ -411,6 +416,7 @@ el.startForm.addEventListener("submit", async (event) => {
   } catch (cause) {
     game.starting = false;
     game.startResponse = false;
+    game.startStatus = null;
     setStartBusy();
     status(cause.message, true);
   }
@@ -424,17 +430,27 @@ el.storyPanel.addEventListener("keydown", (event) => {
   if (event.key === "Enter") advance();
 });
 document.addEventListener("keydown", (event) => {
-  const editable = event.target.matches("textarea, input, [contenteditable]");
-  if (event.key === " " && !event.repeat && !editable) {
+  if (event.key === "Escape" && !el.settings.hidden) {
+    el.settings.hidden = true;
+    el.menuButton.setAttribute("aria-expanded", "false");
+    el.menuButton.focus();
+    return;
+  }
+  const target = event.target;
+  if (
+    el.game.hidden ||
+    !el.outcome.hidden ||
+    !el.settings.hidden ||
+    target.closest(
+      "button, textarea, input, select, [contenteditable], a[href]",
+    )
+  )
+    return;
+  if (event.key === " " && !event.repeat) {
     event.preventDefault();
     advance();
   }
-  if (
-    /^[1-3]$/.test(event.key) &&
-    game.actionsUnlocked &&
-    game.choices &&
-    !editable
-  )
+  if (/^[1-3]$/.test(event.key) && game.actionsUnlocked && game.choices)
     el.choiceList.children[Number(event.key) - 1]?.click();
 });
 el.menuButton.addEventListener("click", () => {

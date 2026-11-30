@@ -1,4 +1,4 @@
-/* global document */
+/* global document, window */
 import { createArtwork } from "./artwork.js";
 
 export function createSceneUi(deps) {
@@ -16,11 +16,12 @@ function updateState({ el, game, problem, status }, render, state) {
   document.title = `${state.title || "Визуальная новелла"} — визуальная новелла`;
   el.gameTitle.textContent = state.title || "Ночная смена";
   el.welcomeCopy.textContent = state.step || "История рождается по ходу игры.";
-  el.turnLabel.textContent = `Ход ${state.turn || 1} из ${state.turnLimit || 40}`;
+  const visibleTurn = game.stage?.turn ?? state.turn ?? 1;
+  el.turnLabel.textContent = turnLabel(visibleTurn, state.turnLimit);
   el.promiseCount.textContent = `Обещания: ${state.openPromises || 0}`;
   el.startButton.textContent =
     state.phase === "error" ? "Повторить подготовку" : "Начать игру";
-  updateArtStatus(el, state);
+  updateArtStatus(el);
   const artwork = render();
   if (state.phase === "playing") {
     showPlaying(el, game, status);
@@ -34,18 +35,12 @@ function updateState({ el, game, problem, status }, render, state) {
   if (state.phase === "error") showError(el, state, problem, status);
 }
 
-export function artProgressText(state) {
-  const pending = state.art?.pending || 0,
-    failed = state.art?.failed || 0;
-  if (failed) return "Часть иллюстраций не готова. Игра продолжается.";
-  return pending ? "Дорисовываем мир…" : "";
+function updateArtStatus(el) {
+  el.artProgress.hidden = true;
 }
 
-function updateArtStatus(el, state) {
-  const pending = state.art?.pending || 0,
-    failed = state.art?.failed || 0;
-  el.artProgress.hidden = !pending && !failed;
-  el.artProgress.textContent = artProgressText(state);
+function turnLabel(turn, turnLimit) {
+  return `Ход ${turn} из ${turnLimit || 40}`;
 }
 
 function showPlaying(el, game, status) {
@@ -88,7 +83,8 @@ function showError(el, state, problem, status) {
 function createStage({ el, enabled, game, music }, render) {
   return (event, keepLines = false) => {
     game.turn = event.turn;
-    game.stage = event.data;
+    game.stage = { ...event.data, turn: event.turn };
+    el.turnLabel.textContent = turnLabel(event.turn, game.state?.turnLimit);
     if (!keepLines) {
       game.lines = [];
       game.current = null;
@@ -97,6 +93,7 @@ function createStage({ el, enabled, game, music }, render) {
     }
     el.outcome.hidden = true;
     el.choiceList.replaceChildren();
+    el.advanceHint.hidden = false;
     el.actions.hidden = true;
     game.actionsUnlocked = false;
     enabled(false);
@@ -111,6 +108,10 @@ function createLineReader({ el, game, saveCursor, timing }, expression) {
     game.current = line;
     el.speaker.textContent = line.data.speaker || "Рассказчик";
     el.line.textContent = line.data.text;
+    el.advanceHint.hidden = false;
+    el.advanceHint.textContent = window.matchMedia("(pointer: coarse)").matches
+      ? "Коснитесь, чтобы продолжить"
+      : "Пробел или клик — дальше";
     el.waiting.hidden = true;
     expression();
     saveCursor(false);
@@ -130,6 +131,7 @@ function createOutcome({ el, enabled, game, music, saveCursor }) {
     game.awaitingContent = false;
     el.outcomeText.textContent = game.outcome;
     el.outcome.hidden = false;
+    el.advanceHint.hidden = true;
     el.waiting.hidden = true;
     enabled(false);
     saveCursor(true);
@@ -140,6 +142,7 @@ function createOutcome({ el, enabled, game, music, saveCursor }) {
 export function elements() {
   const ids = [
     "actions",
+    "advance-hint",
     "answer",
     "answer-button",
     "answer-form",
