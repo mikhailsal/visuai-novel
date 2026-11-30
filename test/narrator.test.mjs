@@ -90,6 +90,34 @@ test("protocol normalizes fallbacks and requires memory", async () => {
   }
 });
 
+test("protocol preserves optional per-card casts and normalizes present casts", async () => {
+  const rows = scene().split("\n");
+  const firstLine = JSON.parse(rows[1]);
+  firstLine.cast = ["Вера", "Новый", "Вера"];
+  rows[1] = JSON.stringify(firstLine);
+  const terminal = JSON.parse(rows[9]);
+  terminal.choices[0].reaction[0].cast = [];
+  terminal.choices[1].reaction[0].speaker = "Голос за кадром";
+  terminal.choices[1].reaction[0].cast = ["Вера", "Вера"];
+  rows[9] = JSON.stringify(terminal);
+
+  const parsed = await parseTurn(
+    chunks(rows.join("\n")),
+    protocolWorld(world),
+    false,
+  );
+  const lines = parsed.events.filter(({ kind }) => kind === "line");
+  assert.deepEqual(lines[0].cast, ["Вера", "Новый"]);
+  assert.equal("cast" in lines[1], false);
+  const reactions = parsed.events.find(
+    ({ kind }) => kind === "choices",
+  ).choices;
+  assert.deepEqual(reactions[0].reaction[0].cast, []);
+  assert.equal(reactions[1].reaction[0].speaker, "Голос за кадром");
+  assert.deepEqual(reactions[1].reaction[0].cast, ["Вера"]);
+  assert.equal("cast" in reactions[2].reaction[0], false);
+});
+
 test("protocol accepts an offstage portrait before dialogue, including a known repeat", async () => {
   const rows = scene().split("\n");
   rows.splice(

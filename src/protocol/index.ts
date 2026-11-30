@@ -259,6 +259,9 @@ function parseLine(
         ? expression
         : "neutral",
     text: string(source.text, "line.text"),
+    ...(source.cast !== undefined && {
+      cast: [...new Set(strings(source.cast, "line.cast"))],
+    }),
   };
 }
 

@@ -2,6 +2,8 @@ export type Line = {
   speaker: string;
   expression: string | null;
   text: string;
+  /** The characters physically visible on this individual dialogue card. */
+  cast?: string[];
 };
 
 export type PromiseNote = { who: string; to: string; what: string };
