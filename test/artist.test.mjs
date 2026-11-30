@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { Gallery } from "../dist/artist/index.js";
-import { filename } from "../dist/artist/jobs.js";
+import { dressedBackground, filename } from "../dist/artist/jobs.js";
 import { applyRequests, readJson, atomicJson } from "../dist/server/files.js";
 const opening = {
   place: "yard",
@@ -112,6 +112,104 @@ test("the rendered stage, not a stale planned opening, is first and stays identi
   );
   t.after(() => restored.close());
   assert.deepEqual(restored.describe(), manifest);
+});
+test("stage dressing is cached separately, keeps the canonical background shared, and falls back while pending", async (t) => {
+  const dir = await directory(t);
+  const w = world();
+  const stage = {
+    place: "yard",
+    time: "night",
+    cast: [],
+    backgroundLook: "rain-soaked paving and a fallen bicycle",
+  };
+  const base = filename({ kind: "place", subject: "yard", variant: "night" });
+  const dressed = filename(
+    dressedBackground(w.places[0], stage.time, stage.backgroundLook),
+  );
+  await writeFile(join(dir, base), "RIFFxxxxWEBPfixture");
+  let release;
+  let reference;
+  const art = new Gallery(
+    dir,
+    w,
+    opening,
+    (job, _style, ref) =>
+      job.kind === "place"
+        ? new Promise((resolve) => {
+            reference = ref;
+            release = () => resolve(Buffer.from("RIFFxxxxWEBPfixture"));
+          })
+        : Promise.resolve(Buffer.from("RIFFxxxxWEBPfixture")),
+    true,
+    30_000,
+    stage,
+  );
+  t.after(() => art.close());
+  await until(() => typeof release === "function");
+  assert.equal(art.describe().backgrounds["yard@night"], "/art/" + base);
+  assert.equal(art.describe().scene.backgroundLook, stage.backgroundLook);
+  assert.equal(art.describe().scene.background, "/art/" + base);
+  release();
+  await until(() => art.describe().scene.background === "/art/" + dressed);
+  assert.equal(reference, join(dir, base));
+  assert.equal(art.describe().backgrounds["yard@night"], "/art/" + base);
+  assert.equal(art.backgroundFor(stage), "/art/" + dressed);
+  assert.equal(
+    art.backgroundFor({ ...stage, backgroundLook: undefined }),
+    "/art/" + base,
+  );
+  const reopened = new Gallery(
+    dir,
+    w,
+    opening,
+    async () => assert.fail("should use decorated cache"),
+    true,
+    30_000,
+    stage,
+  );
+  t.after(() => reopened.close());
+  assert.equal(reopened.describe().scene.background, "/art/" + dressed);
+});
+test("first-mentioned neutral portraits preempt only speculative work and report readiness", async (t) => {
+  const dir = await directory(t);
+  const w = world();
+  w.places.push(
+    { id: "shed", name: "Сарай", look: "tools", times: ["night"] },
+    { id: "hangar", name: "Ангар", look: "trams", times: ["night"] },
+  );
+  const first = filename({
+    kind: "hero",
+    subject: "Игорь",
+    variant: "neutral",
+  });
+  const calls = [];
+  const art = new Gallery(dir, w, opening, (job, _style, _ref, signal) => {
+    calls.push(job.subject);
+    if (job.subject === "Игорь")
+      return Promise.resolve(Buffer.from("RIFFxxxxWEBPfixture"));
+    if (job.subject === "Вера") return new Promise(() => {});
+    return new Promise((_, reject) =>
+      signal.addEventListener("abort", () => reject(Error("cancelled")), {
+        once: true,
+      }),
+    );
+  });
+  t.after(() => art.close());
+  await until(() => calls.length === 3);
+  w.heroes.push({
+    id: "igor",
+    name: "Игорь",
+    look: "guard",
+    poses: ["neutral"],
+    speech: "",
+    wants: "",
+    samples: [],
+  });
+  assert.equal(art.describe().portraitStatus["Игорь"], "pending");
+  art.update(w, [first]);
+  await until(() => calls.includes("Игорь"));
+  await until(() => art.describe().portraitStatus["Игорь"] === "ready");
+  assert.equal(art.describe().portraitStatus["Вера"], "pending");
 });
 test("a newly shown background preempts stale active artwork instead of waiting behind it", async (t) => {
   const dir = await directory(t);

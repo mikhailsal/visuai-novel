@@ -18,6 +18,35 @@ export function filename(
   return digest + ".webp";
 }
 
+/**
+ * A stage dressing is a distinct image, while the normal place/time image
+ * remains the canonical fallback shared by every scene at that place.
+ */
+export function dressedBackground(
+  place: Pick<World["places"][number], "id" | "look">,
+  time: string,
+  backgroundLook: string,
+): Picture {
+  const description = `${place.look}\n\nStage dressing: ${backgroundLook}`;
+  const variant = createHash("sha256")
+    .update(JSON.stringify([place.id, time, place.look, backgroundLook]))
+    .digest("hex");
+  return {
+    kind: "place",
+    subject: place.id,
+    variant,
+    description,
+  };
+}
+
+export function dressedBackgroundFilename(
+  place: Pick<World["places"][number], "id" | "look">,
+  time: string,
+  backgroundLook: string,
+) {
+  return filename(dressedBackground(place, time, backgroundLook));
+}
+
 export function pictures(world: World, opening: Story["opening"]) {
   const jobs: Picture[] = [];
   for (const p of world.places) {

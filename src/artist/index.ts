@@ -10,11 +10,13 @@ import { writeFile, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { World, Story } from "../prep/index.js";
-import { filename, pictures, type Picture } from "./jobs.js";
+import { dressedBackground, filename, pictures, type Picture } from "./jobs.js";
 import type { Renderer } from "./render.js";
 
 type Batch = { succeeded: number; failed: number; attempted: Set<string> };
-export type Scene = Pick<Story["opening"], "place" | "time" | "cast">;
+export type Scene = Pick<Story["opening"], "place" | "time" | "cast"> & {
+  backgroundLook?: string;
+};
 type Framing = "waist-up-v1";
 
 function webp(data: Uint8Array) {
@@ -54,6 +56,7 @@ export class Gallery {
   private failedBatches = 0;
   private retriesExhausted = false;
   private scene: Scene;
+  private first = new Set<string>();
 
   constructor(
     private readonly directory: string,
@@ -86,16 +89,17 @@ export class Gallery {
   update(world: World, first: string[] = [], scene?: Scene) {
     this.world = world;
     if (scene) this.scene = scene;
+    this.first = new Set(first);
     this.jobs = pictures(world, this.opening);
     const focused = this.focusedFiles();
-    const priority = new Set([...focused, ...first]);
+    const priority = new Set([...focused, ...this.first]);
     if (priority.size)
       this.jobs.sort(
         (a, b) =>
           this.rank(filename(b), focused, priority) -
           this.rank(filename(a), focused, priority),
       );
-    this.recoverFocusedBackground(focused);
+    this.recoverFocusedArtwork(focused);
     this.pump();
   }
 
@@ -128,9 +132,12 @@ export class Gallery {
           job.variant
         ] = url;
     }
-    const missing = this.jobs.filter((j) => !this.done.has(filename(j)));
+    const sceneBackground = this.sceneBackgroundJob();
+    const exactBackground = this.backgroundFor(this.scene);
+    const jobs = sceneBackground ? [...this.jobs, sceneBackground] : this.jobs;
+    const missing = jobs.filter((j) => !this.done.has(filename(j)));
     const focused = this.focusedFiles();
-    const background = filename({
+    const baseBackground = filename({
       kind: "place",
       subject: this.scene.place,
       variant: this.scene.time,
@@ -139,6 +146,22 @@ export class Gallery {
     return {
       backgrounds,
       heroes,
+      portraitStatus: Object.fromEntries(
+        this.world.heroes.map((hero) => {
+          const neutral = filename({
+            kind: "hero",
+            subject: hero.name,
+            variant: "neutral",
+          });
+          const status = this.done.has(neutral)
+            ? "ready"
+            : !this.enabled ||
+                (this.retriesExhausted && this.failures.has(neutral))
+              ? "unavailable"
+              : "pending";
+          return [hero.name, status];
+        }),
+      ),
       heroFraming: Object.fromEntries(
         Object.entries(heroes).map(([hero, poses]) => [
           hero,
@@ -159,21 +182,29 @@ export class Gallery {
       openingReady: sceneReady,
       scene: {
         key: this.scene.place + "@" + this.scene.time,
-        ...(this.done.has(background)
-          ? { background: "/art/" + background }
+        ...(this.scene.backgroundLook !== undefined
+          ? { backgroundLook: this.scene.backgroundLook }
           : {}),
+        ...(exactBackground
+          ? { background: exactBackground }
+          : this.done.has(baseBackground)
+            ? { background: "/art/" + baseBackground }
+            : {}),
         ready: sceneReady,
       },
     };
   }
 
   private focusedFiles() {
+    const background = this.sceneBackgroundJob();
     const files = [
-      filename({
-        kind: "place",
-        subject: this.scene.place,
-        variant: this.scene.time,
-      }),
+      filename(
+        background ?? {
+          kind: "place",
+          subject: this.scene.place,
+          variant: this.scene.time,
+        },
+      ),
     ];
     for (const hero of this.scene.cast) {
       files.push(filename({ kind: "hero", subject: hero, variant: "neutral" }));
@@ -187,6 +218,33 @@ export class Gallery {
     return Number(priority.has(file));
   }
 
+  private sceneBackgroundJob() {
+    return this.scene.backgroundLook === undefined
+      ? undefined
+      : this.backgroundJob(this.scene);
+  }
+
+  /** Return only the exact cached image for this scene, never a nearby fallback. */
+  backgroundFor(scene: Scene) {
+    const job = this.backgroundJob(scene);
+    if (!job) return undefined;
+    const file = filename(job);
+    return this.done.has(file) ? "/art/" + file : undefined;
+  }
+
+  private backgroundJob(scene: Scene): Picture | undefined {
+    const place = this.world.places.find((p) => p.id === scene.place);
+    if (!place) return undefined;
+    return scene.backgroundLook === undefined
+      ? {
+          kind: "place",
+          subject: scene.place,
+          variant: scene.time,
+          description: place.look,
+        }
+      : dressedBackground(place, scene.time, scene.backgroundLook);
+  }
+
   private available(files: string[]) {
     const missing = files.filter((file) => !this.done.has(file));
     return (
@@ -198,15 +256,26 @@ export class Gallery {
     );
   }
 
-  /** The stage background is useful immediately; do not leave it behind stale work. */
-  private recoverFocusedBackground(focused: string[]) {
+  /** Keep at most three renders active, making room only for the visible scene and first mentions. */
+  private recoverFocusedArtwork(focused: string[]) {
     if (!this.enabled || this.closed) return;
-    const background = focused[0];
-    if (!background || this.done.has(background) || this.active.has(background))
-      return;
-    const wanted = new Set(focused);
+    const desired = [
+      ...focused.filter((file) => !this.done.has(file)),
+      ...[...this.first].filter(
+        (file) => !this.done.has(file) && !focused.includes(file),
+      ),
+    ].slice(0, 3);
+    const wanted = new Set(desired);
+    const toStart = desired.filter(
+      (file) => !this.done.has(file) && !this.active.has(file),
+    );
+    let needed = Math.max(0, this.active.size + toStart.length - 3);
     for (const [file, controller] of this.active) {
-      if (!wanted.has(file)) controller.abort();
+      if (needed === 0) break;
+      if (!wanted.has(file) && !controller.signal.aborted) {
+        controller.abort();
+        needed--;
+      }
     }
   }
 
@@ -218,7 +287,16 @@ export class Gallery {
       this.retryAt > Date.now()
     )
       return;
-    for (const job of this.jobs) {
+    const sceneBackground = this.sceneBackgroundJob();
+    const jobs = sceneBackground ? [...this.jobs, sceneBackground] : this.jobs;
+    const focused = this.focusedFiles();
+    const priority = new Set([...focused, ...this.first]);
+    jobs.sort(
+      (a, b) =>
+        this.rank(filename(b), focused, priority) -
+        this.rank(filename(a), focused, priority),
+    );
+    for (const job of jobs) {
       if (this.active.size >= 3) break;
       const file = filename(job);
       if (
@@ -227,11 +305,34 @@ export class Gallery {
         this.batch?.attempted.has(file)
       )
         continue;
-      const ref =
+      const heroRef =
         job.kind === "hero" && job.variant !== "neutral"
           ? join(this.directory, filename({ ...job, variant: "neutral" }))
           : undefined;
-      if (ref && !existsSync(ref)) continue;
+      const backgroundRef =
+        sceneBackground && file === filename(sceneBackground)
+          ? join(
+              this.directory,
+              filename({
+                kind: "place",
+                subject: this.scene.place,
+                variant: this.scene.time,
+              }),
+            )
+          : undefined;
+      const ref = heroRef ?? backgroundRef;
+      if (heroRef && !existsSync(heroRef)) continue;
+      if (
+        backgroundRef &&
+        !this.done.has(
+          filename({
+            kind: "place",
+            subject: this.scene.place,
+            variant: this.scene.time,
+          }),
+        )
+      )
+        continue;
       const controller = new AbortController();
       const batch = (this.batch ??= {
         succeeded: 0,
