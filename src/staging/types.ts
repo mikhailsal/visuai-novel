@@ -7,6 +7,8 @@ export type Line = {
 };
 
 export type PromiseNote = { who: string; to: string; what: string };
+/** A memory promise explicitly distinct from the selected choice's effect. */
+export type MemoryPromiseNote = PromiseNote & { independent?: true };
 export type MemoryDelta = { facts: string[]; promises: PromiseNote[] };
 
 export type ImageRequest =
@@ -27,7 +29,7 @@ export type MemoryEvent = {
   kind: "memory";
   summary: string;
   facts: string[];
-  promises: PromiseNote[];
+  promises: MemoryPromiseNote[];
   resolved: { id: string; state: "kept" | "broken" }[];
 };
 

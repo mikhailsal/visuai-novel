@@ -90,6 +90,27 @@ test("protocol normalizes fallbacks and requires memory", async () => {
   }
 });
 
+test("protocol preserves an explicitly independent memory promise", async () => {
+  const rows = scene().split("\n");
+  const memoryIndex = rows.length - 2;
+  const memory = JSON.parse(rows[memoryIndex]);
+  memory.promises = [
+    {
+      who: "игрок",
+      to: "Вера",
+      what: "принести инструменты",
+      independent: true,
+    },
+  ];
+  rows[memoryIndex] = JSON.stringify(memory);
+  const parsed = await parseTurn(
+    chunks(rows.join("\n")),
+    protocolWorld(world),
+    false,
+  );
+  assert.deepEqual(parsed.events.at(-1)?.promises, memory.promises);
+});
+
 test("protocol preserves optional per-card casts and normalizes present casts", async () => {
   const rows = scene().split("\n");
   const firstLine = JSON.parse(rows[1]);

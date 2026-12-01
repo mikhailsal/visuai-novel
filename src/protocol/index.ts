@@ -2,6 +2,7 @@ import type {
   Choice,
   ImageRequest,
   Line,
+  MemoryPromiseNote,
   MemoryEvent,
   StageEvent,
 } from "../staging/index.js";
@@ -290,7 +291,7 @@ function parseMemory(source: Record<string, unknown>): MemoryEvent {
     kind: "memory",
     summary: string(source.summary, "memory.summary"),
     facts: strings(source.facts, "memory.facts"),
-    promises: parsePromises(source.promises),
+    promises: parsePromises(source.promises, true),
     resolved: array(source.resolved, "memory.resolved").map((item) => {
       const result = object(item, "memory.resolved item");
       const state = string(result.state, "memory.resolved.state");
@@ -301,15 +302,20 @@ function parseMemory(source: Record<string, unknown>): MemoryEvent {
   };
 }
 
-function parsePromises(
-  value: unknown,
-): { who: string; to: string; what: string }[] {
+function parsePromises(value: unknown, memory = false): MemoryPromiseNote[] {
   return array(value, "promises").map((item) => {
     const note = object(item, "promise");
+    if (
+      memory &&
+      note.independent !== undefined &&
+      typeof note.independent !== "boolean"
+    )
+      throw new ProtocolError("promise.independent must be a boolean");
     return {
       who: string(note.who, "promise.who"),
       to: string(note.to, "promise.to"),
       what: string(note.what, "promise.what"),
+      ...(memory && note.independent === true ? { independent: true } : {}),
     };
   });
 }

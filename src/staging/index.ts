@@ -3,6 +3,7 @@ export type {
   HeroContext,
   ImageRequest,
   Line,
+  MemoryPromiseNote,
   MemoryDelta,
   MemoryEvent,
   OpenPromise,

@@ -277,6 +277,96 @@ test("choice-memory echoes are scoped to the clicked turn", async (t) => {
   ]);
 });
 
+test("two untagged memory promises survive a zero-effect choice", async (t) => {
+  const fixture = await createFixture(t, [
+    opening(),
+    [
+      stage(),
+      line("Вера", "Запомню оба обещания."),
+      { kind: "end", outcome: "Конец." },
+      memory({
+        promises: [
+          { who: "игрок", to: "Вера", what: "принести инструменты" },
+          { who: "игрок", to: "Вера", what: "вернуться к рассвету" },
+        ],
+      }),
+    ],
+  ]);
+  const openingTurn = fixture.engine.startOpening("game");
+  await fixture.engine.waitForTurn(openingTurn.turnId);
+  const selectedTurn = await choose(
+    fixture,
+    openingTurn.turnId,
+    "Уйти",
+    "two-memory-promises",
+    "2",
+  );
+  assert.deepEqual(promisesForVera(fixture.store), [
+    promiseRow(selectedTurn.turnId, "принести инструменты", ["Вера"]),
+    promiseRow(selectedTurn.turnId, "вернуться к рассвету", ["Вера"]),
+  ]);
+});
+
+test("independent choice-memory promises survive with card-level witnesses", async (t) => {
+  const fixture = await createFixture(t, independentPromisePlays(), [], 3);
+  const openingTurn = fixture.engine.startOpening("game");
+  await fixture.engine.waitForTurn(openingTurn.turnId);
+  const clickedTurn = await choose(
+    fixture,
+    openingTurn.turnId,
+    "Помочь Вере",
+    "clicked-independent-promise",
+  );
+  const futureTurn = await choose(
+    fixture,
+    clickedTurn.turnId,
+    "Вернуться",
+    "continued-independent-promise",
+  );
+  assert.deepEqual(promisesForVera(fixture.store), [
+    promiseRow(clickedTurn.turnId, "починить вагон", ["Вера"]),
+    promiseRow(clickedTurn.turnId, "принести инструменты", ["Вера", "Семён"]),
+    promiseRow(futureTurn.turnId, "вернуться к рассвету", ["Вера", "Семён"]),
+    promiseRow(futureTurn.turnId, "сохранить тайну", ["Марина"]),
+  ]);
+});
+
+function promisesForVera(store) {
+  return store.database
+    .prepare(
+      "SELECT turn_id, who, recipient, what, witnesses_json FROM promises WHERE who = 'игрок' AND recipient = 'Вера' ORDER BY id",
+    )
+    .all()
+    .map((row) => ({ ...row }));
+}
+
+async function choose(
+  fixture,
+  parentTurnId,
+  label,
+  idempotencyKey,
+  choiceId = "1",
+) {
+  const turn = fixture.engine.submitTurn({
+    gameId: "game",
+    parentTurnId,
+    input: { kind: "choice", choiceId, label },
+    idempotencyKey,
+  });
+  await fixture.engine.waitForTurn(turn.turnId);
+  return turn;
+}
+
+function promiseRow(turnId, what, witnesses) {
+  return {
+    turn_id: turnId,
+    who: "игрок",
+    recipient: "Вера",
+    what,
+    witnesses_json: JSON.stringify(witnesses),
+  };
+}
+
 async function createFixture(t, plays, repairs = [], totalTurns = 2) {
   const directory = await mkdtemp(join(tmpdir(), "visuai-engine-"));
   t.after(async () => rm(directory, { recursive: true, force: true }));
@@ -339,6 +429,61 @@ function choicesWithoutEffects() {
     })),
   };
 }
+function continuationChoices() {
+  return {
+    kind: "choices",
+    choices: [
+      {
+        label: "Вернуться",
+        reaction: [],
+        effects: {
+          facts: [],
+          promises: [
+            { who: "игрок", to: "Вера", what: "вернуться к рассвету" },
+          ],
+        },
+      },
+      ...choicesWithoutEffects().choices.slice(1),
+    ],
+  };
+}
+function independentPromisePlays() {
+  return [
+    openingWithCardCast(),
+    [
+      stage(["Вера", "Семён"]),
+      line("Семён", "Я слышал обещание."),
+      continuationChoices(),
+      memory({
+        promises: [
+          { who: "игрок", to: "Вера", what: "починить вагон" },
+          {
+            who: "игрок",
+            to: "Вера",
+            what: "принести инструменты",
+            independent: true,
+          },
+        ],
+      }),
+    ],
+    [
+      stage(["Марина"]),
+      line("Рассказчик", "Новое обязательство."),
+      { kind: "end", outcome: "Конец." },
+      memory({
+        promises: [
+          { who: "игрок", to: "Вера", what: "вернуться к рассвету" },
+          {
+            who: "игрок",
+            to: "Вера",
+            what: "сохранить тайну",
+            independent: true,
+          },
+        ],
+      }),
+    ],
+  ];
+}
 function ending() {
   return [
     stage(),
@@ -371,6 +516,12 @@ function opening() {
     },
     memory(),
   ];
+}
+function openingWithCardCast() {
+  const events = opening();
+  events[0] = stage(["Вера", "Семён"]);
+  events[1] = { ...events[1], cast: ["Вера"] };
+  return events;
 }
 
 test("a reopened SQLite draft keeps private choices for repair without publishing them early", async (t) => {

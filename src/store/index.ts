@@ -27,6 +27,7 @@ import {
 import type {
   Choice,
   ImageRequest,
+  MemoryPromiseNote,
   OpenPromise,
   PlayerInput,
   PromiseNote,
@@ -193,7 +194,7 @@ export class StoryStore {
   saveMemory(
     turnId: number,
     facts: string[],
-    promises: PromiseNote[],
+    promises: MemoryPromiseNote[],
     resolved: { id: string; state: "kept" | "broken" }[],
   ): void {
     transaction(this.database, () => {
@@ -402,7 +403,7 @@ export class StoryStore {
   private applyMemory(
     turnId: number,
     facts: string[],
-    promises: PromiseNote[],
+    promises: MemoryPromiseNote[],
     resolved: { id: string; state: "kept" | "broken" }[],
   ): void {
     const turn = this.getTurn(turnId);
@@ -413,8 +414,19 @@ export class StoryStore {
         : currentWitnesses;
     for (const fact of facts)
       saveFact(this.database, turn.gameId, turnId, fact, currentWitnesses);
+    const choiceEffects =
+      turn.input.kind === "choice" &&
+      turn.parentTurnId !== null &&
+      promises.length
+        ? (this.findChoice(turn.parentTurnId, turn.input.choiceId)?.effects
+            .promises ?? [])
+        : [];
     for (const note of promises) {
-      if (this.isChoiceEffectEcho(turn, note)) continue;
+      if (
+        !note.independent &&
+        choiceEffects.some(({ who, to }) => who === note.who && to === note.to)
+      )
+        continue;
       this.savePromise(
         turn,
         note,
@@ -462,17 +474,6 @@ export class StoryStore {
         note.what,
         stringify(witnesses),
       );
-  }
-
-  private isChoiceEffectEcho(turn: Turn, note: PromiseNote): boolean {
-    if (turn.input.kind !== "choice") return false;
-    return (
-      this.database
-        .prepare(
-          "SELECT 1 FROM promises WHERE game_id = ? AND turn_id = ? AND who = ? AND recipient = ? AND state = 'open'",
-        )
-        .get(turn.gameId, turn.id, note.who, note.to) !== undefined
-    );
   }
 
   private resolvePromise(
