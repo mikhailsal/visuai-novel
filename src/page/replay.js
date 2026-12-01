@@ -1,45 +1,73 @@
 const pendingPrefix = "visual-novel.action:";
 
-export function actionKey(gameId, turn) {
-  return `${pendingPrefix}${gameId}:${turn}`;
-}
-
-export function rememberAction(storage, action) {
-  storage.setItem(
-    actionKey(action.gameId, action.turn),
-    JSON.stringify(action),
-  );
-  return action;
-}
-
-export function pendingAction(storage, gameId, turn) {
+// Storage is a recovery aid, not a prerequisite for delivering an action.
+// Browsers can deny sessionStorage entirely (privacy mode or a sandboxed
+// embed), and an action still has an in-memory idempotency key for this page.
+export function actionStorage() {
   try {
-    const value = storage.getItem(actionKey(gameId, turn));
-    const action = value && JSON.parse(value);
-    return action?.gameId === gameId && action?.turn === turn ? action : null;
+    return globalThis.sessionStorage;
   } catch {
     return null;
   }
 }
 
+function useStorage(storage, operation, fallback = null) {
+  try {
+    return storage ? operation(storage) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function removeStoredAction(storage, key) {
+  useStorage(storage, (store) => store.removeItem(key));
+}
+
+function storedAction(storage, key) {
+  const value = useStorage(storage, (store) => store.getItem(key));
+  try {
+    return value && JSON.parse(value);
+  } catch {
+    removeStoredAction(storage, key);
+    return null;
+  }
+}
+
+export function actionKey(gameId, turn) {
+  return `${pendingPrefix}${gameId}:${turn}`;
+}
+
+export function rememberAction(storage, action) {
+  useStorage(storage, (store) =>
+    store.setItem(
+      actionKey(action.gameId, action.turn),
+      JSON.stringify(action),
+    ),
+  );
+  return action;
+}
+
+export function pendingAction(storage, gameId, turn) {
+  const action = storedAction(storage, actionKey(gameId, turn));
+  return action?.gameId === gameId && action?.turn === turn ? action : null;
+}
+
 export function pendingActions(storage, gameId) {
   const actions = [];
-  for (let index = 0; index < storage.length; index += 1) {
-    const key = storage.key(index);
+  const count = useStorage(storage, (store) => store.length, 0);
+  for (let index = count - 1; index >= 0; index -= 1) {
+    const key = useStorage(storage, (store) => store.key(index));
     if (!key?.startsWith(`${pendingPrefix}${gameId}:`)) continue;
-    try {
-      const action = JSON.parse(storage.getItem(key));
-      if (action?.gameId === gameId && Number.isInteger(action.turn))
-        actions.push(action);
-    } catch {
-      storage.removeItem(key);
-    }
+    const action = storedAction(storage, key);
+    if (action?.gameId === gameId && Number.isInteger(action.turn))
+      actions.push(action);
   }
   return actions.sort((left, right) => right.turn - left.turn);
 }
 
 export function forgetAction(storage, action) {
-  if (action) storage.removeItem(actionKey(action.gameId, action.turn));
+  if (action)
+    removeStoredAction(storage, actionKey(action.gameId, action.turn));
 }
 
 export function actionWasReconciled(action, state) {

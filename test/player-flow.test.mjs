@@ -21,6 +21,25 @@ test("art progress HUD is absent from the player page", async () => {
   assert.doesNotMatch(page, /art-progress/);
 });
 
+test("the first music-control click does not trigger the global auto-unmute", async () => {
+  const { shouldAutoEnableMusic } =
+    await import("../src/page/player-controls.js");
+  const musicControl = { closest: () => true };
+  const story = { closest: () => null };
+  const state = { gate: false, gameVisible: true, muted: true };
+  assert.equal(shouldAutoEnableMusic(musicControl, state), false);
+  assert.equal(shouldAutoEnableMusic(story, state), true);
+  assert.equal(shouldAutoEnableMusic(story, { ...state, muted: false }), false);
+});
+
+test("a preparation retry identifies its current game without changing fresh starts", async () => {
+  const player = await readFile(
+    new URL("../src/page/player.js", import.meta.url),
+    "utf8",
+  );
+  assert.match(player, /retry \? \{ gameId: game\.state\.gameId \} : \{\}/);
+});
+
 test("wait time is visual while polite announcements remain separate", async () => {
   const page = await readFile(
     new URL("../src/page/index.html", import.meta.url),

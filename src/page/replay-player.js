@@ -1,6 +1,7 @@
 /* global EventSource */
 
 import {
+  actionStorage,
   actionWasReconciled,
   forgetAction,
   pendingAction,
@@ -116,13 +117,14 @@ export function restoreScene(
 }
 
 export function reconcileAction(game, state, problem, clearProblem) {
+  const storage = actionStorage();
   const action =
     game.pendingAction ??
-    pendingAction(sessionStorage, state.gameId, state.turn) ??
-    pendingActions(sessionStorage, state.gameId)[0];
+    pendingAction(storage, state.gameId, state.turn) ??
+    pendingActions(storage, state.gameId)[0];
   if (!action) return;
   if (actionWasReconciled(action, state)) {
-    forgetAction(sessionStorage, action);
+    forgetAction(storage, action);
     game.pendingAction = null;
     if (!game.failedTurn) clearProblem();
     return;

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   actionWasReconciled,
+  actionStorage,
   forgetAction,
   pendingAction,
   pendingActions,
@@ -64,6 +65,42 @@ test("the durable action retains the exact idempotency payload for recovery", ()
   };
   rememberAction(session, action);
   assert.deepEqual(pendingAction(session, "depot", 3), action);
+});
+
+test("an unavailable session store does not prevent an action from being sent", () => {
+  const action = { gameId: "depot", turn: 3, key: "once", choice: 1 };
+  const blocked = {
+    get length() {
+      throw new Error("blocked");
+    },
+    getItem() {
+      throw new Error("blocked");
+    },
+    key() {
+      throw new Error("blocked");
+    },
+    removeItem() {
+      throw new Error("blocked");
+    },
+    setItem() {
+      throw new Error("blocked");
+    },
+  };
+  assert.equal(rememberAction(blocked, action), action);
+  assert.equal(pendingAction(blocked, "depot", 3), null);
+  assert.deepEqual(pendingActions(blocked, "depot"), []);
+  assert.doesNotThrow(() => forgetAction(blocked, action));
+});
+
+test("storage lookup remains optional when the browser denies its getter", (t) => {
+  Object.defineProperty(globalThis, "sessionStorage", {
+    configurable: true,
+    get() {
+      throw new Error("denied");
+    },
+  });
+  t.after(() => Reflect.deleteProperty(globalThis, "sessionStorage"));
+  assert.equal(actionStorage(), null);
 });
 
 test("card casts are absolute, while legacy cards reveal only roster speakers", () => {

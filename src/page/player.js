@@ -1,10 +1,11 @@
 /* global document, window */
 import { MusicPlayer } from "/music/browser-player.js";
-import { selectTrack } from "/music/selector.js";
 import { api, readState } from "/page/api.js";
 import { createSceneUi, elements } from "/page/scene-ui.js";
 import { SceneWait } from "/page/scene-wait.js";
+import { musicControls, shouldAutoEnableMusic } from "/page/player-controls.js";
 import {
+  actionStorage,
   forgetAction,
   pendingAction,
   readerKeyAction,
@@ -39,6 +40,7 @@ const music = new MusicPlayer();
 const waitStatus = new SceneWait(el);
 const { saveCursor, timing } = replayPlayer.readingProgress(game, api);
 
+const actionStore = actionStorage();
 const idOf = (event) => Number(event.id) || 0;
 function enabled(value) {
   el.answerButton.disabled = !value;
@@ -163,7 +165,7 @@ async function submit(input) {
   if ("text" in input) el.speaker.textContent = el.line.textContent = "";
   if ("choice" in input) game.reactionAt = performance.now();
   enabled(false);
-  const action = rememberAction(sessionStorage, {
+  const action = rememberAction(actionStore, {
     ...input,
     gameId: game.state.gameId,
     key: crypto.randomUUID(),
@@ -189,7 +191,7 @@ async function postAction(action) {
   } catch (cause) {
     if ([400, 409].includes(cause.status)) {
       waitStatus.stop();
-      forgetAction(sessionStorage, action);
+      forgetAction(actionStore, action);
       game.pendingAction = null;
       game.restoredGameId = null;
       await refresh();
@@ -216,7 +218,7 @@ function accept(event) {
     event.turn > game.pendingAction.turn &&
     game.state?.gameId === game.pendingAction.gameId
   ) {
-    forgetAction(sessionStorage, game.pendingAction);
+    forgetAction(actionStore, game.pendingAction);
     game.pendingAction = null;
     if (!game.failedTurn) clearProblem();
   }
@@ -258,7 +260,7 @@ function accept(event) {
   if (data.kind === "retry") {
     waitStatus.stop();
     if (game.pendingAction && event.turn > game.pendingAction.turn) {
-      forgetAction(sessionStorage, game.pendingAction);
+      forgetAction(actionStore, game.pendingAction);
       game.pendingAction = null;
     }
     game.failedTurn = event.turn;
@@ -287,11 +289,7 @@ async function refresh() {
       waitStatus.reset();
       clearProblem();
     }
-    const storedAction = pendingAction(
-      sessionStorage,
-      state.gameId,
-      state.turn,
-    );
+    const storedAction = pendingAction(actionStore, state.gameId, state.turn);
     if (game.restoredGameId !== state.gameId) {
       game.gate =
         state.phase !== "error" &&
@@ -337,16 +335,11 @@ async function refresh() {
     status(`Нет связи: ${cause.message}`, true);
   }
 }
-function selectMusic(labels) {
-  const selected = selectTrack(labels);
-  if (selected === null) music.silence();
-  if (selected) void music.select(selected.url);
-}
 const sceneUi = createSceneUi({
   el,
   enabled,
   game,
-  music: { cue: (kind) => music.cue(kind), selectLabels: selectMusic },
+  music: musicControls(music),
   problem,
   requestPortraitRetry: replayPlayer.portraitRetry(api, game),
   saveCursor,
@@ -367,7 +360,6 @@ function toggleMusic() {
   el.soundButton.setAttribute("aria-label", label);
   el.muteButton.textContent = label;
 }
-
 el.enterButton.addEventListener("click", () => {
   if (!game.gate) return;
   game.gate = false;
@@ -396,6 +388,7 @@ el.startForm.addEventListener("submit", async (event) => {
       method: "POST",
       body: JSON.stringify({
         ...(game.creating ? { newGame: true } : {}),
+        ...(retry ? { gameId: game.state.gameId } : {}),
         ...(retry && !el.notes.value.trim() ? {} : { notes: el.notes.value }),
       }),
     });
@@ -450,7 +443,7 @@ el.soundVolume.addEventListener("input", () =>
 el.retryButton.addEventListener("click", async () => {
   const action =
     game.pendingAction ??
-    pendingAction(sessionStorage, game.state?.gameId, game.turn);
+    pendingAction(actionStore, game.state?.gameId, game.turn);
   try {
     waitStatus.begin(
       action ? action.turn + 1 : game.failedTurn || game.state?.turn,
@@ -491,9 +484,11 @@ el.restartButton.addEventListener("click", () => {
 });
 document.addEventListener(
   "pointerdown",
-  () => {
-    if (game.muted && !game.gate && !el.game.hidden) toggleMusic();
-  },
+  (event) =>
+    shouldAutoEnableMusic(event.target, {
+      ...game,
+      gameVisible: !el.game.hidden,
+    }) && toggleMusic(),
   { once: true },
 );
 refresh();
