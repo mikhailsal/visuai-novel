@@ -1,6 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -98,4 +105,91 @@ test("six recorded scenes prepare, stream, register new art, and reopen at the f
   runtime = new Runtime(options);
   assert.equal(runtime.state().cursor.outcome, true);
   assert.equal(writer.calls, 8);
+
+  await assertReplacementFailurePreservesEnding(runtime, root, gameId);
+  assert.equal(writer.calls, 8);
+});
+
+async function assertReplacementFailurePreservesEnding(runtime, root, gameId) {
+  const current = join(root, "current.json");
+  await rename(current, current + ".saved");
+  await mkdir(current);
+  assert.throws(() => runtime.command("start", { newGame: true }), {
+    code: "EISDIR",
+  });
+  const original = runtime.state();
+  assert.equal(original.gameId, gameId);
+  assert.equal(original.cursor.outcome, true);
+}
+
+test("start can be retried after the current-game file becomes writable", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "novel-start-"));
+  const writer = new RecordedWriter();
+  const runtime = new Runtime({
+    root,
+    src: resolve("src"),
+    writer,
+    art: false,
+  });
+  t.after(async () => {
+    await runtime.stop();
+    await rm(root, { recursive: true, force: true });
+  });
+  const current = join(root, "current.json");
+  await mkdir(current);
+  assert.throws(() => runtime.command("start", { turnLimit: 6 }), {
+    code: "EISDIR",
+  });
+  assert.equal(runtime.state().phase, "idle");
+  assert.ok(!(await readdir(root)).some((name) => name.endsWith(".tmp")));
+  assert.equal(writer.calls, 0);
+  await rm(current, { recursive: true });
+  const run = runtime.command("start", { turnLimit: 6 });
+  assert.deepEqual(runtime.command("start", { turnLimit: 6 }), run);
+  assert.equal((await settled(runtime, 1)).gameId, run.gameId);
+  assert.equal(JSON.parse(await readFile(current, "utf8")).id, run.gameId);
+});
+
+test("a preparation retry from an older tab cannot replace the current story", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "novel-prep-retry-"));
+  const writer = new RecordedWriter();
+  let available = false;
+  const runtime = new Runtime({
+    root,
+    src: resolve("src"),
+    art: false,
+    writer: {
+      open(options) {
+        if (!available) throw new Error("writer temporarily unavailable");
+        return writer.open(options);
+      },
+    },
+  });
+  t.after(async () => {
+    await runtime.stop();
+    await rm(root, { recursive: true, force: true });
+  });
+  const first = runtime.command("start", { notes: "First", turnLimit: 6 });
+  const waitForError = async () => {
+    for (let i = 0; i < 100 && runtime.state().phase !== "error"; i++)
+      await delay(10);
+    assert.equal(runtime.state().phase, "error");
+  };
+  await waitForError();
+  runtime.command("retry", { gameId: first.gameId, notes: "Second" });
+  await waitForError();
+  const current = runtime.state().gameId;
+  assert.notEqual(current, first.gameId);
+  assert.throws(
+    () => runtime.command("retry", { gameId: first.gameId, notes: "Old tab" }),
+    { status: 409 },
+  );
+  assert.equal(runtime.state().gameId, current);
+  assert.equal(
+    JSON.parse(await readFile(join(root, "current.json"), "utf8")).notes,
+    "Second",
+  );
+  available = true;
+  runtime.command("retry", { gameId: current });
+  assert.equal((await settled(runtime, 1)).gameId, current);
 });

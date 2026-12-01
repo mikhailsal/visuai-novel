@@ -89,14 +89,14 @@ function eventStream(
   send();
 }
 
-async function readBody(req: IncomingMessage): Promise<Body> {
+async function readBody(req: IncomingMessage, limit: number): Promise<Body> {
   if (req.headers["content-type"]?.split(";")[0]?.trim() !== "application/json")
     throw new HttpError(415, "Требуется JSON.");
   const parts: Buffer[] = [];
   let size = 0;
   for await (const chunk of req as AsyncIterable<Buffer>) {
     size += chunk.length;
-    if (size > 65_536) throw new HttpError(413, "Запрос слишком большой.");
+    if (size > limit) throw new HttpError(413, "Запрос слишком большой.");
     parts.push(chunk);
   }
   let body: unknown;
@@ -259,7 +259,10 @@ async function route({
     method === "POST" &&
     /^\/api\/(start|action|cursor|portrait-retry|retry|timing)$/u.test(path)
   ) {
-    const body = await readBody(req);
+    // World notes allow 32,000 UTF-16 units. Each unit can take six bytes in JSON.
+    const limit =
+      path === "/api/start" || path === "/api/retry" ? 192 * 1024 : 65_536;
+    const body = await readBody(req, limit);
     json(res, 200, await Promise.resolve(app.command(path.slice(5), body)));
     return;
   }

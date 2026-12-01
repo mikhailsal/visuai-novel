@@ -1,4 +1,10 @@
-import { mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
+import {
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+  renameSync,
+  rmSync,
+} from "node:fs";
 import { randomUUID, createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import type { World, Story } from "../prep/index.js";
@@ -17,8 +23,13 @@ export function readJson(path: string): unknown {
 export function atomicJson(path: string, data: unknown) {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const temp = path + "." + randomUUID() + ".tmp";
-  writeFileSync(temp, JSON.stringify(data, null, 2), { mode: 0o600 });
-  renameSync(temp, path);
+  try {
+    writeFileSync(temp, JSON.stringify(data, null, 2), { mode: 0o600 });
+    renameSync(temp, path);
+  } catch (error) {
+    rmSync(temp, { force: true });
+    throw error;
+  }
 }
 export interface Run {
   id: string;

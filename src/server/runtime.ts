@@ -328,6 +328,7 @@ export class Runtime implements Application {
           body,
           join(this.options.src, "../worlds/depo/notes.md"),
         );
+        atomicJson(join(this.options.root, "current.json"), run);
         if (old) {
           old.gallery.close();
           old.store.close();
@@ -336,16 +337,16 @@ export class Runtime implements Application {
           this.play = undefined;
         }
         this.run = run;
-        atomicJson(join(this.options.root, "current.json"), this.run);
         this.prepare();
       }
       return { gameId: this.run.id };
     }
-    if (name === "retry" && this.error) return this.retryPreparation(body);
+    if (body.gameId !== undefined && body.gameId !== this.run?.id)
+      throw new HttpError(409, "Открыта другая история.");
+    if (name === "retry" && this.error && body.turn === undefined)
+      return this.retryPreparation(body);
     const p = this.play;
     if (!p) throw new HttpError(409, "Подготовка ещё идёт.");
-    if (body.gameId !== undefined && body.gameId !== p.run.id)
-      throw new HttpError(409, "Открыта другая история.");
     if (name === "portrait-retry")
       return retryVisiblePortrait(this.state(), body, p.gallery);
     const turn = body.turn;

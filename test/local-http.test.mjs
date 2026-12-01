@@ -71,10 +71,34 @@ test("launch cookie, origin, host and body guards run before an action", async (
     (await post({ cookie, "content-type": "text/plain" })).status,
     415,
   );
-  assert.equal((await post({ cookie }, " ".repeat(66000))).status, 413);
+  assert.equal(
+    (await post({ cookie }, " ".repeat(192 * 1024 + 1))).status,
+    413,
+  );
   assert.equal(calls.length, 0);
   assert.equal((await post({ cookie, origin: base })).status, 200);
   assert.deepEqual(calls, [{ name: "start", input: {} }]);
+});
+test("world preparation accepts multibyte notes while gameplay requests keep their smaller limit", async (t) => {
+  const { base, cookie, calls } = await fixture(t);
+  const notes = "夜".repeat(32_000);
+  const send = (path, body) =>
+    fetch(base + "/api/" + path, {
+      method: "POST",
+      headers: { cookie, "content-type": "application/json" },
+      body,
+    });
+  assert.equal((await send("start", JSON.stringify({ notes }))).status, 200);
+  const escaped = '{"notes":"' + "\\u591c".repeat(32_000) + '"}';
+  assert.equal((await send("retry", escaped)).status, 200);
+  assert.equal(
+    (await send("action", JSON.stringify({ text: notes }))).status,
+    413,
+  );
+  assert.deepEqual(
+    calls,
+    ["start", "retry"].map((name) => ({ name, input: { notes } })),
+  );
 });
 test("portrait retry uses the same session-protected JSON command path", async (t) => {
   const { base, cookie, calls } = await fixture(t);
