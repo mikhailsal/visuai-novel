@@ -113,6 +113,37 @@ test("the rendered stage, not a stale planned opening, is first and stays identi
   t.after(() => restored.close());
   assert.deepEqual(restored.describe(), manifest);
 });
+test("an unscheduled first-card portrait does not hold the opening after drawable art finishes", async (t) => {
+  const dir = await directory(t);
+  const stage = {
+    place: "yard",
+    time: "night",
+    cast: ["Вера", "Незнакомка"],
+  };
+  const calls = [];
+  const gallery = new Gallery(
+    dir,
+    world(),
+    opening,
+    async (job) => {
+      calls.push(job);
+      return Buffer.from("RIFFxxxxWEBPfixture");
+    },
+    true,
+    30_000,
+    stage,
+  );
+  t.after(() => gallery.close());
+  await until(() => gallery.describe().pending === 0);
+  assert.equal(gallery.describe().scene.ready, true);
+  assert.equal(gallery.describe().openingReady, true);
+  assert.deepEqual(
+    calls.map((job) => job.subject),
+    ["yard", "Вера", "Вера"],
+  );
+  gallery.update(world(), [], { ...stage, time: "unregistered time" });
+  assert.equal(gallery.describe().openingReady, true);
+});
 test("stage dressing is cached separately, keeps the canonical background shared, and falls back while pending", async (t) => {
   const dir = await directory(t);
   const w = world();

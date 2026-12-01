@@ -231,18 +231,24 @@ export class Gallery {
   }
 
   private focusedFiles() {
-    const background = this.sceneBackgroundJob();
-    const files = [
-      filename(
-        background ?? {
-          kind: "place",
-          subject: this.scene.place,
-          variant: this.scene.time,
-        },
-      ),
-    ];
+    const background =
+      this.sceneBackgroundJob() ??
+      this.jobs.find(
+        (job) =>
+          job.kind === "place" &&
+          job.subject === this.scene.place &&
+          job.variant === this.scene.time,
+      );
+    const files = background ? [filename(background)] : [];
     for (const hero of this.scene.cast) {
-      files.push(filename({ kind: "hero", subject: hero, variant: "neutral" }));
+      // A first card may introduce a character before a portrait job exists.
+      const portrait = this.jobs.find(
+        (job) =>
+          job.kind === "hero" &&
+          job.subject === hero &&
+          job.variant === "neutral",
+      );
+      if (portrait) files.push(filename(portrait));
     }
     return files;
   }

@@ -78,6 +78,13 @@ function dissolve(previous, next) {
   });
 }
 
+const portraitMessages = {
+  unrequested: "Пока без портрета",
+  unavailable: "Портрет пока не удалось получить",
+  disabled: "Портреты отключены",
+  retrying: "Портрет не получился, пробуем ещё…",
+};
+
 function makePortrait(name, requestRetry, isVisible = () => true) {
   const slot = document.createElement("div");
   slot.className = "portrait";
@@ -118,15 +125,12 @@ function makePortrait(name, requestRetry, isVisible = () => true) {
     if (painted) return;
     placeholder.hidden = false;
     const unavailable = status === "unavailable";
-    const message = unavailable
-      ? "Портрет пока не удалось получить"
-      : status === "disabled"
-        ? "Портреты отключены"
-        : status === "retrying"
-          ? "Портрет не получился, пробуем ещё…"
-          : "Портрет проявляется…";
+    const message = portraitMessages[status] ?? "Портрет проявляется…";
     if (detail.textContent !== message) detail.textContent = message;
-    placeholder.classList.toggle("unavailable", unavailable);
+    placeholder.classList.toggle(
+      "unavailable",
+      unavailable || status === "unrequested",
+    );
     retry.hidden = !unavailable || !retryable;
     retry.disabled = false;
   };
@@ -224,7 +228,9 @@ export function createArtwork({ el, game, requestPortraitRetry }) {
         return portrait.show(
           variants?.[pose],
           art?.heroFraming?.[name]?.[pose],
-          art?.portraitStatus?.[name],
+          art?.portraitStatus
+            ? (art.portraitStatus[name] ?? "unrequested")
+            : undefined,
         );
       }),
     );
