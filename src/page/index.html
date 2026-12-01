@@ -2,12 +2,152 @@
 <html lang="ru">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content"
+    />
+    <meta name="theme-color" content="#121c29" />
     <title>Визуальная новелла</title>
+    <link rel="stylesheet" href="/page/player.css" />
+    <script type="module" src="/page/player.js"></script>
   </head>
   <body>
-    <main>
-      <h1>Визуальная новелла</h1>
+    <main class="app-shell">
+      <section class="welcome" id="welcome" aria-labelledby="game-title">
+        <div class="welcome-art" aria-hidden="true"></div>
+        <div class="welcome-card">
+          <p class="eyebrow">ИНТЕРАКТИВНАЯ ИСТОРИЯ</p>
+          <h1 id="game-title">Ночная смена</h1>
+          <p id="welcome-copy">
+            История рождается по ходу игры. Ваши слова останутся в памяти тех,
+            кто их слышал.
+          </p>
+          <div class="prep-status" id="prep-status">Открываем игру…</div>
+          <form id="start-form" class="start-form">
+            <label for="notes"
+              >Заметки к истории <span>необязательно</span></label
+            >
+            <textarea
+              id="notes"
+              maxlength="32000"
+              name="notes"
+              rows="3"
+              placeholder="Город, герои, тайна или настроение…"
+            ></textarea>
+            <button class="primary" id="start-button" type="submit">
+              Начать игру <span aria-hidden="true">→</span>
+            </button>
+          </form>
+          <button class="primary" id="enter-button" type="button" hidden>
+            Начать чтение <span aria-hidden="true">→</span>
+          </button>
+        </div>
+      </section>
+
+      <section
+        class="game"
+        id="game"
+        hidden
+        aria-label="Сцена визуальной новеллы"
+      >
+        <div class="scene" id="scene" tabindex="-1">
+          <img class="backdrop" id="backdrop" alt="" />
+          <div class="scene-shade"></div>
+          <header class="hud">
+            <p class="location" id="location">История начинается</p>
+            <div class="hud-right">
+              <p id="turn-label">Ход 1</p>
+              <button
+                class="music-button"
+                id="sound-button"
+                type="button"
+                aria-pressed="false"
+                aria-label="Включить музыку"
+              >
+                ♫
+              </button>
+              <button
+                class="menu-button"
+                id="menu-button"
+                type="button"
+                aria-expanded="false"
+                aria-controls="settings"
+              >
+                ☰ <span class="sr-only">Настройки</span>
+              </button>
+            </div>
+          </header>
+          <aside class="settings" id="settings" hidden>
+            <p id="promise-count">Обещания: 0</p>
+            <p>Музыка адаптируется к настроению сцены.</p>
+            <label for="sound-volume">Громкость</label>
+            <input
+              id="sound-volume"
+              type="range"
+              min="0"
+              max="1"
+              step="0.05"
+              value="0.34"
+            />
+            <button id="mute-button" type="button">Включить музыку</button>
+          </aside>
+          <div class="cast" id="cast"></div>
+          <div
+            class="story-panel"
+            id="story-panel"
+            role="button"
+            tabindex="0"
+            aria-describedby="advance-hint"
+          >
+            <p class="player-quote" id="player-quote" hidden></p>
+            <p class="speaker" id="speaker">Рассказчик</p>
+            <p class="line" id="line" aria-live="polite">
+              Соединяемся с историей…
+            </p>
+            <p class="advance-hint" id="advance-hint">
+              Пробел или клик — дальше
+            </p>
+          </div>
+          <div class="waiting" id="waiting" hidden>
+            <span class="waiting-dot"></span>
+            <span id="waiting-text">Готовим следующую сцену…</span>
+          </div>
+          <section
+            class="actions"
+            id="actions"
+            hidden
+            aria-label="Ваше действие"
+          >
+            <div class="choice-list" id="choice-list"></div>
+            <form class="free-answer" id="answer-form">
+              <label class="sr-only" for="answer">Свой ответ</label
+              ><textarea
+                id="answer"
+                maxlength="4000"
+                rows="1"
+                placeholder="Или напишите свой ответ…"
+              ></textarea
+              ><button
+                id="answer-button"
+                type="submit"
+                aria-label="Отправить свой ответ"
+              >
+                →
+              </button>
+            </form>
+          </section>
+          <div class="error" id="error" role="alert" hidden>
+            <p id="error-text"></p>
+            <button id="retry-button" type="button">Повторить</button>
+          </div>
+          <section class="outcome" id="outcome" hidden aria-live="polite">
+            <p class="eyebrow">КОНЕЦ ИСТОРИИ</p>
+            <p id="outcome-text"></p>
+            <button id="restart-button" type="button">Новая история</button>
+          </section>
+        </div>
+      </section>
     </main>
+    <p class="sr-only" id="wait-announcement" aria-live="polite"></p>
   </body>
 </html>
