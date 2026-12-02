@@ -156,6 +156,19 @@ test("actions reveal only beside the final readable card", async () => {
   );
 });
 
+test("an API reader waits for the next card without discarding the current card", async () => {
+  const { shouldWaitForNextScene } = await import("../src/page/replay.js");
+  const waiting = {
+    choices: null,
+    outcome: null,
+    current: { turn: 2, data: { kind: "line" } },
+    state: { streamContinuations: true },
+  };
+  assert.equal(shouldWaitForNextScene(waiting), true);
+  assert.equal(shouldWaitForNextScene({ ...waiting, failedTurn: 2 }), false);
+  assert.equal(shouldWaitForNextScene({ ...waiting, outcome: "Done" }), false);
+});
+
 test("restoring the final readable line unlocks choices without an extra advance", async () => {
   const { restoreScene } = await import("../src/page/replay-player.js");
   const game = { events: new Set(), eventRows: new Map() };

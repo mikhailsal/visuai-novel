@@ -6,6 +6,8 @@ import { join } from "node:path";
 
 export interface WriterOpenOptions {
   system: string;
+  purpose?: "scene";
+  sceneCache?: { gameId: string; references: string };
   conversationId?: string;
   cumulativeInput?: number;
 }
@@ -19,6 +21,7 @@ export interface WriterSession {
 }
 
 export interface Writer {
+  readonly reuseConversation?: boolean;
   retire?(conversationId: string): Promise<void>;
   open(options: WriterOpenOptions): Promise<WriterSession>;
 }
@@ -82,6 +85,7 @@ export class AgyWriter implements Writer {
     ];
     const environment = { ...process.env };
     delete environment.SSH_CONNECTION;
+    delete environment.VN_TEXT_API_KEY;
     const child = this.#spawnProcess(this.#command, args, {
       cwd,
       env: environment,

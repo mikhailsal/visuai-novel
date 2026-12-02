@@ -30,8 +30,11 @@ async function callCodex(
   ];
   if (ref) args.push("-i", ref);
   args.push("-");
+  const env = { ...process.env };
+  delete env.VN_TEXT_API_KEY;
   const child = spawn("codex", args, {
     cwd,
+    env,
     stdio: ["pipe", "pipe", "ignore"],
     timeout: 360_000,
     killSignal: "SIGKILL",

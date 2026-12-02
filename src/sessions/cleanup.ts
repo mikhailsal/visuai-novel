@@ -10,6 +10,8 @@ export function cleanupArgs(id: string): string[] | undefined {
 }
 export async function cleanConversation(command: string, id: string) {
   const args = cleanupArgs(id);
-  if (args)
-    await execute(command, args, { timeout: 10_000, maxBuffer: 128_000 });
+  if (!args) return;
+  const env = { ...process.env };
+  delete env.VN_TEXT_API_KEY;
+  await execute(command, args, { env, timeout: 10_000, maxBuffer: 128_000 });
 }

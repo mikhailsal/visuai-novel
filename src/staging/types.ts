@@ -112,6 +112,8 @@ export type PlayerInput =
   | { kind: "typed"; text: string };
 
 export interface Staging {
+  readonly reuseConversation?: boolean;
+  readonly continuationBuffer?: number;
   retire?(conversationId: string): Promise<void>;
   playTurn(context: TurnContext, input: PlayerInput): AsyncIterable<StageEvent>;
   repairTurn(context: TurnContext, problem: string): AsyncIterable<StageEvent>;

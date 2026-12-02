@@ -5,6 +5,7 @@ import {
   type ProtocolWorld,
 } from "../protocol/index.js";
 import type {
+  Line,
   PlayerInput,
   SessionSnapshot,
   StageEvent,
@@ -12,7 +13,7 @@ import type {
   TurnContext,
 } from "../staging/index.js";
 import {
-  AgyWriter,
+  createWriter,
   type Writer,
   type WriterSession,
 } from "../writers/index.js";
@@ -26,16 +27,23 @@ class SessionResumeError extends Error {
   }
 }
 
-/** Milestone-one narrator: one persistent Antigravity conversation per game. */
-export class AgyNarrator implements Staging {
+export class Narrator implements Staging {
   readonly #writer: Writer;
   readonly #system: string;
   readonly #sessions = new Map<string, WriterSession>();
   readonly #partial = new Map<string, StageEvent[]>();
 
   constructor(options: NarratorOptions = {}) {
-    this.#writer = options.writer ?? new AgyWriter();
+    this.#writer = options.writer ?? createWriter();
     this.#system = options.system ?? NARRATOR_RULES;
+  }
+
+  get reuseConversation(): boolean {
+    return this.#writer.reuseConversation !== false;
+  }
+
+  get continuationBuffer(): number {
+    return this.reuseConversation ? 2 : 1;
   }
 
   async *playTurn(
@@ -52,7 +60,9 @@ export class AgyNarrator implements Staging {
     this.#partial.set(key, events);
     try {
       for await (const event of parseTurnStream(
-        session.send(turnPrompt(context, input, resuming)),
+        session.send(
+          turnPrompt(context, input, resuming, this.reuseConversation),
+        ),
         protocolWorld(context.world),
         context.turnNumber === context.totalTurns,
       )) {
@@ -62,11 +72,14 @@ export class AgyNarrator implements Staging {
       this.#partial.delete(key);
     } catch (error) {
       this.#partial.set(key, events);
+      if (!this.reuseConversation) throw error;
       if (!(error instanceof ProtocolError) || (resuming && !events.length)) {
         await this.close(context.gameId);
         throw new SessionResumeError(error);
       }
       throw error;
+    } finally {
+      if (!this.reuseConversation) await this.close(context.gameId);
     }
   }
 
@@ -90,6 +103,8 @@ export class AgyNarrator implements Staging {
       this.#partial.set(key, existing);
       await this.close(context.gameId);
       throw error;
+    } finally {
+      if (!this.reuseConversation) await this.close(context.gameId);
     }
   }
 
@@ -123,6 +138,14 @@ export class AgyNarrator implements Staging {
     existing: StageEvent[],
     includeFoundation: boolean,
   ): AsyncIterable<StageEvent> {
+    const continuesDialogue = context.turnNumber > 1;
+    const shown = continuesDialogue
+      ? existing.flatMap((event) =>
+          event.kind === "line" ? [dialogueKey(event)] : [],
+        )
+      : [];
+    let offsets = shown.map((_, index) => index);
+    let pending: StageEvent[] = [];
     for await (const event of parseTurnStream(
       session.send(
         repairPrompt(
@@ -131,12 +154,37 @@ export class AgyNarrator implements Staging {
           existing,
           context.turnNumber === context.totalTurns,
           includeFoundation,
+          this.reuseConversation,
         ),
       ),
       protocolWorld(context.world),
       context.turnNumber === context.totalTurns,
       existing,
     )) {
+      if (event.kind === "line" && offsets.length) {
+        const key = dialogueKey(event);
+        offsets = offsets
+          .filter((index) => shown[index] === key)
+          .map((index) => index + 1);
+        if (offsets.length) {
+          pending.push(event);
+          if (offsets.at(-1) === shown.length) {
+            yield* pending.filter(({ kind }) => kind === "portrait");
+            pending = [];
+            offsets.pop();
+          }
+          continue;
+        }
+      }
+      if (pending.length) {
+        if (event.kind === "portrait") {
+          pending.push(event);
+          continue;
+        }
+        yield* pending;
+        pending = [];
+        offsets = [];
+      }
       if (!existing.includes(event)) yield event;
     }
   }
@@ -152,7 +200,16 @@ export class AgyNarrator implements Staging {
     let session: WriterSession;
     try {
       session = await this.#writer.open({
-        system: this.#system,
+        ...(this.reuseConversation
+          ? { system: this.#system }
+          : {
+              system: `${this.#system}\n\nЗаметки автора:\n${context.world.notes}\n${storyPrelude(context)}`,
+              sceneCache: {
+                gameId: context.gameId,
+                references: sceneReferences(context),
+              },
+            }),
+        purpose: "scene",
         ...(context.session === undefined || context.rebuild !== undefined
           ? {}
           : {
@@ -173,10 +230,13 @@ export class AgyNarrator implements Staging {
   }
 }
 
+export { Narrator as AgyNarrator };
+
 export function turnPrompt(
   context: TurnContext,
   input: PlayerInput,
   resuming = false,
+  includeFoundation = true,
 ): string {
   const promises =
     context.openPromises.length === 0
@@ -187,9 +247,14 @@ export function turnPrompt(
       ? `Ход ${String(context.turnNumber)} из ${String(context.totalTurns)}, последний. Напиши заключительную сцену.`
       : `Ход ${String(context.turnNumber)} из ${String(context.totalTurns)}. История продолжается. Напиши следующую сцену с тремя вариантами выбора; финал только на последнем ходу.`;
   const rebuild = context.rebuild === undefined ? "" : `${context.rebuild}\n\n`;
-  const foundation = input.kind === "opening" ? foundationContext(context) : "";
+  const foundation =
+    input.kind === "opening" && includeFoundation
+      ? `Заметки автора:\n${context.world.notes}\n${sceneReferences(context)}${storyPrelude(context)}`
+      : "";
   const references =
-    (resuming || context.rebuild !== undefined) && input.kind !== "opening"
+    includeFoundation &&
+    (resuming || context.rebuild !== undefined) &&
+    input.kind !== "opening"
       ? sceneReferences(context)
       : "";
   const savedViews = context.backdrops?.length
@@ -198,14 +263,11 @@ export function turnPrompt(
   return `${rebuild}${context.catchup ?? ""}${references}${foundation}${savedViews}${actionPrompt(input)}${promises}${ending}`;
 }
 
-function foundationContext(context: TurnContext): string {
-  const { world } = context;
-  const story = world.story;
-  const storyText =
-    story === undefined
-      ? ""
-      : `\nТайна, игроку не показывается:\n${story.secret}\n\nНачало: ${story.opening}\n\n`;
-  return `Заметки автора:\n${world.notes}\n${sceneReferences(context)}${storyText}`;
+function storyPrelude(context: TurnContext): string {
+  const { story } = context.world;
+  return story === undefined
+    ? ""
+    : `\nТайна, игроку не показывается:\n${story.secret}\n\nНачало: ${story.opening}\n\n`;
 }
 
 function sceneReferences(context: TurnContext): string {
@@ -245,13 +307,22 @@ function repairPrompt(
   existing: StageEvent[],
   finalTurn: boolean,
   includeFoundation: boolean,
+  reuseConversation: boolean,
 ): string {
   const foundation = includeFoundation
-    ? turnPrompt(context, context.draft?.input ?? { kind: "opening" }, true) +
-      "\nСохранённое начало текущей сцены:\n" +
-      existing.map((event) => JSON.stringify(event)).join("\n") +
-      "\n"
+    ? turnPrompt(
+        context,
+        context.draft?.input ?? { kind: "opening" },
+        true,
+        reuseConversation,
+      )
     : "";
+  const prefix =
+    includeFoundation || context.turnNumber > 1
+      ? "\nСохранённое начало текущей сцены:\n" +
+        existing.map((event) => JSON.stringify(event)).join("\n") +
+        "\n"
+      : "";
   const terminal = finalTurn ? "end" : "choices";
   let needed = terminal + " и memory";
   if (!existing.some((e) => e.kind === "stage"))
@@ -260,7 +331,15 @@ function repairPrompt(
     needed = "реплики line, " + needed;
   else if (existing.some((e) => e.kind === "end" || e.kind === "choices"))
     needed = "только одну строку memory";
-  return `${foundation}Предыдущий ответ не принят: ${problem}. Продолжи тот же ход. Сохрани уже показанные реплики дословно. Не повторяй их. Пришли ${needed}. Каждое событие на отдельной строке JSON.`;
+  else if (context.turnNumber > 1)
+    needed =
+      "недостающие реплики line после последней сохранённой реплики (до 8–10 всего), если диалог не закончен, затем " +
+      needed;
+  return `${foundation}${prefix}Предыдущий ответ не принят: ${problem}. Продолжи тот же ход. Сохрани уже показанные реплики дословно. Не повторяй их. Пришли ${needed}. Каждое событие на отдельной строке JSON.`;
+}
+
+function dialogueKey(line: Line): string {
+  return JSON.stringify([line.speaker, line.expression, line.text, line.cast]);
 }
 
 function turnKey(context: TurnContext): string {

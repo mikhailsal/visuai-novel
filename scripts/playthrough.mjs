@@ -1,4 +1,4 @@
-/** Run a live, isolated Antigravity story. Each argument after the output directory is optional. */
+/** Run a live, isolated story through the configured text writer. */
 import {
   existsSync,
   mkdirSync,
@@ -11,19 +11,27 @@ import { setTimeout as delay } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { Runtime } from "../dist/server/runtime.js";
-import { AgyNarrator } from "../dist/narrator/index.js";
-import { AgyWriter } from "../dist/writers/index.js";
+import { Narrator } from "../dist/narrator/index.js";
+import { createWriter } from "../dist/writers/index.js";
 import { newRun, locations, atomicJson } from "../dist/server/files.js";
 
 const [destination, length = "40", scenario = "story", prepared] =
   process.argv.slice(2);
+const usage =
+  "Usage: node scripts/playthrough.mjs OUTPUT_DIR [turn-count] [story|resume|rebuild|continue] [prepared-dir]";
+if (destination === "--help") {
+  console.log(
+    `${usage}\nUses the server's VN_TEXT_* settings. Illustrations are disabled.`,
+  );
+  process.exit(0);
+}
 if (
   !destination ||
+  destination.startsWith("-") ||
   !["story", "resume", "rebuild", "continue"].includes(scenario)
 )
-  throw new Error(
-    "Usage: node scripts/playthrough.mjs OUTPUT_DIR [turn-count] [story|resume|rebuild|continue] [prepared-dir]",
-  );
+  throw new Error(usage);
+const backend = createWriter();
 const root = resolve(destination);
 const continuing = scenario === "continue";
 if (!continuing && existsSync(root))
@@ -31,12 +39,14 @@ if (!continuing && existsSync(root))
 const src = resolve(import.meta.dirname, "../src");
 if (continuing && !existsSync(join(root, "current.json")))
   throw new Error("Continue mode requires an existing current.json.");
-if (!continuing) mkdirSync(root, { recursive: true, mode: 0o700 });
 const run = continuing
   ? JSON.parse(readFileSync(join(root, "current.json"), "utf8"))
   : newRun({ turnLimit: Number(length) }, join(src, "../worlds/depo/notes.md"));
 const files = locations(root, run);
-if (!continuing) atomicJson(join(root, "current.json"), run);
+if (!continuing) {
+  mkdirSync(root, { recursive: true, mode: 0o700 });
+  atomicJson(join(root, "current.json"), run);
+}
 if (!continuing && prepared) {
   for (const [name, to] of [
     ["world", files.world],
@@ -49,14 +59,15 @@ if (!continuing && prepared) {
 }
 
 function start() {
-  const cli = new AgyWriter();
   const writer = {
+    reuseConversation: backend.reuseConversation,
+    retire: (id) => backend.retire?.(id),
     async open(options) {
       log("sessions.jsonl", {
         at: Date.now(),
         operation: options.conversationId ? "resume" : "open",
       });
-      const session = await cli.open(options);
+      const session = await backend.open(options);
       return {
         get conversationId() {
           return session.conversationId;
@@ -89,7 +100,7 @@ function start() {
       };
     },
   };
-  const narrator = new AgyNarrator({ writer });
+  const narrator = new Narrator({ writer });
   const runtime = new Runtime({
     root,
     src,

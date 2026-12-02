@@ -1,8 +1,8 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { AgyWriter, type Writer } from "../writers/index.js";
-import { AgyNarrator } from "../narrator/index.js";
+import { createWriter, type Writer } from "../writers/index.js";
+import { Narrator } from "../narrator/index.js";
 import {
   prepareWorld,
   prepareStory,
@@ -75,6 +75,7 @@ export class Runtime implements Application {
 
   constructor(private readonly options: Options) {
     const { root, src } = options;
+    this.writer = options.writer ?? createWriter(this.abort.signal);
     mkdirSync(root, { recursive: true, mode: 0o700 });
     this.lease = new DatabaseSync(join(root, "runtime.lock.sqlite"));
     try {
@@ -83,9 +84,7 @@ export class Runtime implements Application {
       this.lease.close();
       throw new Error("Этот каталог сохранений уже открыт другим сервером.");
     }
-    this.writer =
-      options.writer ?? new AgyWriter({ signal: this.abort.signal });
-    this.stage = options.staging ?? new AgyNarrator({ writer: this.writer });
+    this.stage = options.staging ?? new Narrator({ writer: this.writer });
     const tracks =
       (readJson(join(src, "music/tracks.json")) as
         { moods: string[] }[] | undefined) ?? [];
@@ -246,9 +245,17 @@ export class Runtime implements Application {
     p.artCursor = cursor;
   }
 
-  events(after: number) {
+  events(after: number, turn?: number) {
     const p = this.play;
-    return p ? readPlayableEvents(p.store.database, p.run.id, after) : [];
+    return p
+      ? readPlayableEvents(
+          p.store.database,
+          p.run.id,
+          after,
+          turn,
+          this.stage.continuationBuffer,
+        )
+      : [];
   }
   artDirectory() {
     return this.play?.files.art;
@@ -260,6 +267,7 @@ export class Runtime implements Application {
       gameId: this.run?.id ?? "",
       turnLimit: this.run?.turnLimit ?? 40,
       step: this.step,
+      streamContinuations: Boolean(this.stage.continuationBuffer),
     };
     if (!p)
       return {
@@ -279,7 +287,7 @@ export class Runtime implements Application {
     const raw = p.engine.readEvents(p.run.id, 0, turn);
     const cursorId = p.engine.readCursor(p.run.id);
     this.syncArtwork(p, raw, cursorId);
-    const events = readPlayableEvents(p.store.database, p.run.id, 0, turn);
+    const events = this.events(0, turn);
     const rows = events.filter(readable);
     const index = rows.findIndex((e) => e.id === cursorId);
     const cursor =
@@ -332,8 +340,7 @@ export class Runtime implements Application {
         if (old) {
           old.gallery.close();
           old.store.close();
-          if (this.stage instanceof AgyNarrator)
-            void this.stage.close(old.run.id);
+          if (this.stage instanceof Narrator) void this.stage.close(old.run.id);
           this.play = undefined;
         }
         this.run = run;
@@ -453,7 +460,7 @@ export class Runtime implements Application {
     await this.preparing;
     this.play?.gallery.close();
     await this.play?.engine.waitForIdle();
-    if (this.play && this.stage instanceof AgyNarrator)
+    if (this.play && this.stage instanceof Narrator)
       await this.stage.close(this.play.run.id);
     this.close();
   }

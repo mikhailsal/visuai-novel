@@ -110,7 +110,11 @@ function createLineReader(
   render,
 ) {
   return (line) => {
-    if (line.data.kind === "reaction") waitStatus.hide();
+    if (
+      line.data.kind === "reaction" ||
+      (game.state?.streamContinuations && line.turn > 1)
+    )
+      waitStatus.hide();
     else waitStatus.stop();
     game.awaitingContent = false;
     game.current = line;

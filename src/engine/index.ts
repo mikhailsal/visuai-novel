@@ -6,6 +6,7 @@ import {
   setSceneAttemptPhase,
 } from "../store/scene-timing.js";
 import { needsRebuild } from "../sessions/index.js";
+import { TextApiError } from "../writers/index.js";
 import type {
   PlayerInput,
   StageEvent,
@@ -168,7 +169,7 @@ export class StoryEngine {
       this.complete(turn, game, state.outcome);
     } catch (error) {
       if (this.signal?.aborted) return;
-      if (saved.length === 0) {
+      if (saved.length === 0 && !(error instanceof TextApiError)) {
         try {
           if (isResumeFailure(error)) this.store.clearSession(turn.gameId);
           setSceneAttemptPhase(this.store.database, turn.id, "repairing");
@@ -192,12 +193,18 @@ export class StoryEngine {
           return;
         } catch (repairError) {
           if (this.signal?.aborted) return;
-          this.store.markRetry(turn.id, messageFor(repairError));
+          this.markRetry(turn.id, repairError);
           return;
         }
       }
-      this.store.markRetry(turn.id, messageFor(error));
+      this.markRetry(turn.id, error);
     }
+  }
+
+  private markRetry(turnId: number, error: unknown) {
+    if (error instanceof TextApiError)
+      console.error("Scene text:", error.message);
+    this.store.markRetry(turnId, messageFor(error));
   }
 
   private async consume(
@@ -207,14 +214,21 @@ export class StoryEngine {
     events: AsyncIterable<StageEvent>,
     repair: boolean,
   ): Promise<void> {
-    const keepExistingDialogue = repair && state.lines > 0;
+    const keepExistingDialogue =
+      repair &&
+      state.lines > 0 &&
+      (!this.staging.continuationBuffer || turn.number === 1);
     for await (const event of events) {
       if (repair && event.kind === "stage" && state.stage) continue;
       if (keepExistingDialogue && event.kind === "line") continue;
       accept(state, event, turn.number, game.totalTurns);
       if (event.kind === "choices" || event.kind === "end")
         setSceneAttemptPhase(this.store.database, turn.id, "finishing");
-      this.store.appendStageEvent(turn.id, event);
+      this.store.appendStageEvent(
+        turn.id,
+        event,
+        turn.number > 1 ? this.staging.continuationBuffer : undefined,
+      );
       if (event.kind === "stage" || event.kind === "portrait") {
         try {
           this.onArtwork?.(turn.gameId, turn.number);
@@ -227,7 +241,10 @@ export class StoryEngine {
   }
 
   private context(game: Game, turn: Turn): TurnContext {
-    const session = this.store.getSession(game.id);
+    const reuseConversation = this.staging.reuseConversation !== false;
+    const session = reuseConversation
+      ? this.store.getSession(game.id)
+      : undefined;
     const draft = this.store.getDraft(turn.id);
     return {
       gameId: game.id,
@@ -237,7 +254,7 @@ export class StoryEngine {
       backdrops: rememberedBackdrops(this.store.database, game.id),
       openPromises: this.store.getOpenPromises(game.id),
       ...(needsRebuild(turn.number, session)
-        ? { rebuild: this.store.getRebuildContext(game.id) }
+        ? { rebuild: this.store.getRebuildContext(game.id, reuseConversation) }
         : session === undefined
           ? {}
           : {
@@ -257,6 +274,10 @@ export class StoryEngine {
   }
 
   private complete(turn: Turn, game: Game, outcome: string | null): void {
+    if (this.staging.reuseConversation === false) {
+      this.store.completeTurn(turn.id, outcome, null);
+      return;
+    }
     const previous = this.store.getSession(game.id);
     const session = this.staging.sessionState?.(this.context(game, turn));
     this.store.completeTurn(turn.id, outcome, session);

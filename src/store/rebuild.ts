@@ -7,17 +7,24 @@ import { number, parse, text } from "./records.js";
 type PlayedEvent = StageEvent | ({ kind: "reaction" } & Line);
 type TurnDraft = { number: number; input: PlayerInput; events: PlayedEvent[] };
 
-export function rebuildContext(database: DatabaseSync, gameId: string): string {
-  const foundation = narrativeFoundation(
-    text(
-      database.prepare("SELECT world_json FROM games WHERE id = ?").get(gameId)
-        ?.world_json,
-    ),
-  );
+export function rebuildContext(
+  database: DatabaseSync,
+  gameId: string,
+  includeFoundation = true,
+): string {
+  const foundation = includeFoundation
+    ? narrativeFoundation(
+        text(
+          database
+            .prepare("SELECT world_json FROM games WHERE id = ?")
+            .get(gameId)?.world_json,
+        ),
+      )
+    : "";
   const turns = completed(database, gameId);
   return buildRebuildContext({
     foundation,
-    openPromises: promises(database, gameId),
+    openPromises: includeFoundation ? promises(database, gameId) : [],
     facts: facts(database, gameId),
     chronicle: turns.map((turn) => summary(turn.events)).filter(Boolean),
     turns: turns.map(playedTurn),
@@ -31,6 +38,11 @@ function narrativeFoundation(raw: string): string {
     return raw;
   const foundation = structuredClone(world) as Record<string, unknown>;
   delete foundation.style;
+  const { story, notes } = foundation;
+  delete foundation.story;
+  delete foundation.notes;
+  if (typeof story === "object" && story !== null && !Array.isArray(story))
+    delete (story as Record<string, unknown>).notes;
   for (const key of ["heroes", "places"] as const) {
     const cards = foundation[key];
     if (!Array.isArray(cards)) continue;
@@ -39,7 +51,8 @@ function narrativeFoundation(raw: string): string {
         delete (card as Record<string, unknown>).look;
     }
   }
-  return JSON.stringify(foundation);
+  // Keep the secret ahead of author notes, which can exceed the foundation budget.
+  return JSON.stringify({ story, notes, ...foundation });
 }
 
 export function draft(
@@ -119,7 +132,12 @@ function eventsFor(database: DatabaseSync, turnId: number): PlayedEvent[] {
 
 function event(row: Record<string, unknown>): PlayedEvent[] {
   const kind = text(row.kind);
-  if (kind === "choices" || kind === "accepted") return [];
+  if (
+    kind === "choices" ||
+    kind === "accepted" ||
+    kind === "continuation_buffer"
+  )
+    return [];
   const json = row.private_json === null ? row.public_json : row.private_json;
   return json === null ? [] : [parse(text(json)) as PlayedEvent];
 }

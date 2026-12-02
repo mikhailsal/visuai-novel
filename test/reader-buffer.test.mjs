@@ -104,6 +104,55 @@ test("a held streaming turn becomes readable as one completed card", async (t) =
   );
 });
 
+test("API continuations emit an ordered prefix and publish the terminal only at commit", async (t) => {
+  const fixture = await storeFor(t);
+  let store = fixture.store;
+  const opening = store.beginOpening("game").turn;
+  for (const event of [stage, line, choices, memory])
+    store.appendStageEvent(opening.id, event);
+  store.completeTurn(opening.id, null);
+  const read = (after) =>
+    readPlayableEvents(store.database, "game", after, 2, 1);
+  const { turn } = store.acceptAction(
+    "game",
+    opening.id,
+    { kind: "typed", text: "Continue." },
+    "continue",
+  );
+  const delivered = read(0);
+  assert.deepEqual(kinds(delivered), ["player"]);
+  store.appendStageEvent(turn.id, stage, 1);
+  assert.deepEqual(read(delivered.at(-1).id), []);
+
+  store.appendStageEvent(turn.id, {
+    kind: "portrait",
+    name: "Николай",
+    look: "Пальто",
+  });
+  store.appendStageEvent(turn.id, line);
+  const firstBatch = read(delivered.at(-1).id);
+  assert.deepEqual(kinds(firstBatch), ["stage", "line"]);
+  delivered.push(...firstBatch);
+  fixture.reopen();
+  store = fixture.store;
+  assert.deepEqual(
+    readPlayableEvents(store.database, "game", 0, 2, 2),
+    delivered,
+  );
+  assert.deepEqual(read(0), delivered);
+
+  store.appendStageEvent(turn.id, { ...line, text: "A second card." });
+  store.appendStageEvent(turn.id, { kind: "end", outcome: "Done." });
+  store.appendStageEvent(turn.id, memory);
+  const nextBatch = read(delivered.at(-1).id);
+  assert.deepEqual(kinds(nextBatch), ["line"]);
+  delivered.push(...nextBatch);
+  store.completeTurn(turn.id, "Done.");
+  const terminal = read(delivered.at(-1).id);
+  assert.deepEqual(kinds(terminal), ["end", "accepted"]);
+  assert.deepEqual(read(0), [...delivered, ...terminal]);
+});
+
 test("saved player and reaction events stay visible while their next card is held", async (t) => {
   const fixture = await storeFor(t);
   const opening = fixture.store.beginOpening("game").turn;
@@ -163,6 +212,32 @@ test("saved player and reaction events stay visible while their next card is hel
     ),
     Array(6).fill(2),
   );
+});
+
+test("a two-card buffer holds the first continuation card and releases both in order", async (t) => {
+  const { store } = await storeFor(t);
+  const opening = store.beginOpening("game").turn;
+  for (const event of [stage, line, choices, memory])
+    store.appendStageEvent(opening.id, event);
+  store.completeTurn(opening.id, null);
+  const { turn } = store.acceptAction(
+    "game",
+    opening.id,
+    { kind: "typed", text: "Continue." },
+    "continue",
+  );
+  const read = (after = 0) =>
+    readPlayableEvents(store.database, "game", after, 2, 2);
+  const cursor = read().at(-1).id;
+  store.appendStageEvent(turn.id, stage);
+  store.appendStageEvent(turn.id, line);
+  assert.deepEqual(read(cursor), []);
+
+  store.appendStageEvent(turn.id, { ...line, text: "A second card." });
+  const batch = read(cursor);
+  assert.deepEqual(kinds(batch), ["stage", "line", "line"]);
+  store.appendStageEvent(turn.id, { ...line, text: "A third card." });
+  assert.deepEqual(kinds(read(batch.at(-1).id)), ["line"]);
 });
 
 test("a choice reaction is readable before its replacement scene completes", async (t) => {
