@@ -16,8 +16,9 @@ test("a lagging session may catch up, while an ahead, over-budget or missing ses
     completedTurn,
     tokenCount,
   });
-  assert.equal(needsRebuild(5, make(3, 59999)), false);
-  assert.equal(needsRebuild(5, make(4, 60000)), true);
+  assert.equal(needsRebuild(5, make(3, 60_000)), false);
+  assert.equal(needsRebuild(5, make(4, 79_999)), false);
+  assert.equal(needsRebuild(5, make(4, 80_000)), true);
   assert.equal(needsRebuild(5, make(5, 1000)), true);
   assert.equal(needsRebuild(5, undefined), true);
 });
