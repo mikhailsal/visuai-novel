@@ -1,6 +1,6 @@
 # visuai-novel
 
-Play a Russian-language visual novel written one scene at a time. In the included setting, you are a new mechanic on the night shift at a provincial tram depot. You can also enter your own world notes on the start screen. Each story has its own hidden history and ends after a fixed number of turns (40 by default).
+Play a Russian-language visual novel written one scene at a time. In the included setting, you are a new mechanic on the night shift at a provincial tram depot. Notes on the start screen add to the depot story by default. Choose **Начать со своего мира** to write a setting from scratch. Each story has its own hidden history and ends after a fixed number of turns (40 by default).
 
 ![A night scene in the depot with generated portraits of the tram driver and watchman](docs/depot-scene.webp)
 
@@ -20,11 +20,13 @@ npm ci
 npm start
 ```
 
-To use Antigravity, sign in to `agy` with access to `gemini-4-carbon-low` and run `VN_TEXT_MODE=agy npm start`. You can switch writers by restarting the server with the same save directory. The API writer restores story context from SQLite on each continuation. Haiku reuses unchanged prompt blocks for rules, story background and visual references while they are cached. Current actions and changing story memory come from the save.
+To use Antigravity, sign in to `agy` with access to `gemini-4-carbon-low` and run `VN_TEXT_MODE=agy npm start`. You can switch writers by restarting the server with the same save directory. The API writer restores chat history from SQLite and appends each accepted action and completed scene. When the message history reaches its 64 KiB budget, the writer starts a new history with a compact snapshot of the saved story. Matching Haiku requests can reuse the start of the prompt within the default five-minute cache window. See [OpenRouter's prompt caching documentation](https://openrouter.ai/docs/guides/best-practices/prompt-caching#cache-ttl-options).
 
 Open the loopback URL printed in your terminal. Choose **Начать игру** to prepare the world, cast and opening. The narrator writes while the illustrator draws. If the illustrator is unavailable, you can still read. When a scene changes, the previous illustration stays visible until the next one is ready. The illustrator retries failed batches after 30 and 60 seconds. After three consecutive failed batches it pauses. A visible portrait then offers **Попробовать ещё раз** to retry that character. Restarting the server resumes the full illustration queue. In a scene, click the dialogue panel or press **Space** to read. The final line reveals the suggested actions and custom reply together. A choice plays its saved reaction while the next scene is being written. In API mode, a continuation opens with its first complete dialogue card and later cards arrive as they are written. If you catch up, the current card stays visible while the next one is written. Antigravity waits for two complete cards before opening a continuation, then streams the remaining cards. It reuses the saved conversation until its context reaches 80,000 tokens, then rebuilds from the game save. The illustrator can start a portrait at the first mention of a character. Each new dialogue card records who is visible, including silent arrivals and departures. An offscreen voice can speak while the doorway stays empty. A pending portrait shows its status from the card where the character appears. For older scenes without these cues, the player reveals cast members as they speak. Music and sound controls are in the scene.
 
 While the narrator writes, the player shows elapsed time and compares it with the average for up to ten recent scenes in the same save. The clock runs from the accepted answer until the scene is ready, including time spent reading its immediate reaction. Reading the previous scene and waiting for illustrations are outside that interval. The first scene and interrupted attempts are excluded from the average. A longer wait gets a separate message, and reopening the page restores the timer.
+
+When you retry an interrupted scene, the game continues the same saved turn. For a large draft, the API writer sends a bounded excerpt of the latest saved events and keeps the full draft in SQLite. The local server rejects complete API request bodies over 512 KiB before sending them to the proxy. If you hit that limit, you can switch to Antigravity and continue the same save.
 
 The soundtrack includes 11 Atlas Loop Lab tracks and three GeoAISsr tracks. The game chooses a loop from the scene’s mood tags and synthesizes the sound effects during playback. See [music credits](src/music/ATTRIBUTION.md).
 
@@ -68,6 +70,6 @@ npm run build
 node --env-file-if-exists=.env scripts/playthrough.mjs /tmp/depot-live 12 resume
 ```
 
-For the promise-and-witness scenario, pass `12 resume` or `12 rebuild` after the output directory. These runs reopen the story after turn six. The rebuild variant removes the test save’s conversation reference to exercise recovery from SQLite. An optional last argument supplies a directory containing previously prepared `world.json` and `story.json` for comparisons with the same opening.
+For the promise-and-witness scenario, pass `12 resume` or `12 rebuild` after the output directory. These runs reopen the story after turn six. The `rebuild` variant removes the native Antigravity conversation reference from the test save to exercise recovery from SQLite. The API writer restores its chat history from SQLite in both variants. An optional last argument supplies a directory containing previously prepared `world.json` and `story.json` for comparisons with the same opening.
 
 The [milestone evaluation](docs/milestone-1-evaluation.md) reports the results of the live writer, artwork, browser and audio checks.

@@ -1,6 +1,7 @@
 import { readStageEvents } from "./event-rows.js";
 import type { DatabaseSync } from "node:sqlite";
 import { buildRebuildContext, type PlayedTurn } from "../memory/index.js";
+import { castAfterCard } from "../page/cast.js";
 import type { Line, PlayerInput, StageEvent } from "../staging/index.js";
 import { number, parse, text } from "./records.js";
 
@@ -11,6 +12,7 @@ export function rebuildContext(
   database: DatabaseSync,
   gameId: string,
   includeFoundation = true,
+  recentTurns = 8,
 ): string {
   const foundation = includeFoundation
     ? narrativeFoundation(
@@ -27,7 +29,7 @@ export function rebuildContext(
     openPromises: includeFoundation ? promises(database, gameId) : [],
     facts: facts(database, gameId),
     chronicle: turns.map((turn) => summary(turn.events)).filter(Boolean),
-    turns: turns.map(playedTurn),
+    turns: turns.slice(-recentTurns).map(playedTurn),
   });
 }
 
@@ -67,6 +69,29 @@ export function draft(
     input: parse(text(row.input_json)) as PlayerInput,
     events: readStageEvents(database, turnId),
   };
+}
+
+export function sceneTransition(
+  database: DatabaseSync,
+  parentTurnId: number | null,
+  turnId: number,
+) {
+  if (parentTurnId === null) return undefined;
+  const previous = readStageEvents(database, parentTurnId);
+  const stage = previous.find((event) => event.kind === "stage");
+  if (stage === undefined) return undefined;
+  const reaction = eventsFor(database, turnId).filter(
+    (event) => event.kind === "reaction",
+  );
+  const cards = [
+    ...previous.filter((event) => event.kind === "line"),
+    ...reaction,
+  ];
+  const cast = cards.reduce<string[]>(
+    (visible, card) => castAfterCard(visible, stage.cast, card),
+    [],
+  );
+  return { background: stage.background, time: stage.time, cast, reaction };
 }
 
 /** Past illustrated changes that can be reused verbatim on a return visit. */
@@ -135,7 +160,8 @@ function event(row: Record<string, unknown>): PlayedEvent[] {
   if (
     kind === "choices" ||
     kind === "accepted" ||
-    kind === "continuation_buffer"
+    kind === "continuation_buffer" ||
+    kind === "text_chat"
   )
     return [];
   const json = row.private_json === null ? row.public_json : row.private_json;
@@ -157,12 +183,12 @@ function promises(database: DatabaseSync, gameId: string) {
     }));
 }
 
-function facts(database: DatabaseSync, gameId: string) {
+export function facts(database: DatabaseSync, gameId: string, turnId?: number) {
   return database
     .prepare(
-      "SELECT text, witnesses_json, secret, known_by_json FROM facts WHERE game_id = ? ORDER BY id",
+      "SELECT text, witnesses_json, secret, known_by_json FROM facts WHERE game_id = ? AND (? IS NULL OR turn_id = ?) ORDER BY id",
     )
-    .all(gameId)
+    .all(gameId, turnId ?? null, turnId ?? null)
     .map((row) => ({
       text: text(row.text),
       witnesses: parse(text(row.witnesses_json)) as string[],

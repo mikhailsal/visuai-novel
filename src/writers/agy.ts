@@ -3,11 +3,13 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { ChatMessage } from "../staging/index.js";
 
 export interface WriterOpenOptions {
   system: string;
   purpose?: "scene";
   sceneCache?: { gameId: string; references: string };
+  history?: readonly ChatMessage[];
   conversationId?: string;
   cumulativeInput?: number;
 }

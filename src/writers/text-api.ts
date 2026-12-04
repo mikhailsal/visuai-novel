@@ -1,6 +1,7 @@
 import type { Writer, WriterOpenOptions, WriterSession } from "./agy.js";
 
 export const DEFAULT_TEXT_MODEL = "anthropic/claude-haiku-5.5";
+const requestByteLimit = 512 * 1024;
 
 type Options = {
   endpoint: URL;
@@ -41,6 +42,7 @@ export class TextApiWriter implements Writer {
     system,
     purpose,
     sceneCache,
+    history = [],
     conversationId,
   }: WriterOpenOptions): Promise<WriterSession> {
     if (conversationId !== undefined)
@@ -58,6 +60,7 @@ export class TextApiWriter implements Writer {
       new TextApiSession(
         this.options,
         content,
+        history,
         purpose === "scene",
         cache?.gameId,
       ),
@@ -75,10 +78,11 @@ class TextApiSession implements WriterSession {
   constructor(
     private readonly options: Options,
     system: Message["content"],
+    history: readonly Message[],
     private readonly scene: boolean,
     private readonly cacheSessionId?: string,
   ) {
-    this.#messages = [{ role: "system", content: system }];
+    this.#messages = [{ role: "system", content: system }, ...history];
   }
 
   async *send(content: string): AsyncIterable<string> {
@@ -158,6 +162,26 @@ class TextApiSession implements WriterSession {
 
   #request(user: Message, signal: AbortSignal) {
     const { endpoint, apiKey, model } = this.options;
+    const body = JSON.stringify({
+      model,
+      messages: [...this.#messages, user],
+      stream: true,
+      max_tokens: 8192,
+      ...(this.scene && model === DEFAULT_TEXT_MODEL
+        ? { reasoning: { enabled: false } }
+        : {}),
+      ...(this.cacheSessionId === undefined
+        ? {}
+        : {
+            session_id: this.cacheSessionId,
+            cache_control: { type: "ephemeral" },
+          }),
+    });
+    if (Buffer.byteLength(body) > requestByteLimit)
+      throw new TextApiError(
+        "INPUT_LIMIT",
+        "The text request exceeds the 512 KiB limit. Switch writers to continue this save.",
+      );
     return fetch(endpoint, {
       method: "POST",
       headers: {
@@ -165,18 +189,7 @@ class TextApiSession implements WriterSession {
         "Content-Type": "application/json",
         "User-Agent": "visuai",
       },
-      body: JSON.stringify({
-        model,
-        messages: [...this.#messages, user],
-        stream: true,
-        max_tokens: 8192,
-        ...(this.scene && model === DEFAULT_TEXT_MODEL
-          ? { reasoning: { enabled: false } }
-          : {}),
-        ...(this.cacheSessionId === undefined
-          ? {}
-          : { session_id: this.cacheSessionId }),
-      }),
+      body,
       redirect: "error",
       signal,
     });

@@ -1,4 +1,8 @@
-import { catchup, rememberedBackdrops } from "../store/rebuild.js";
+import {
+  catchup,
+  rememberedBackdrops,
+  sceneTransition,
+} from "../store/rebuild.js";
 import { transaction } from "../store/database.js";
 import {
   restartSceneAttempt,
@@ -7,6 +11,8 @@ import {
 } from "../store/scene-timing.js";
 import { needsRebuild } from "../sessions/index.js";
 import { TextApiError } from "../writers/index.js";
+import { apiScenePrompt } from "../narrator/index.js";
+import { prepareTextChat } from "../store/text-chat.js";
 import type {
   PlayerInput,
   StageEvent,
@@ -246,15 +252,21 @@ export class StoryEngine {
       ? this.store.getSession(game.id)
       : undefined;
     const draft = this.store.getDraft(turn.id);
-    return {
+    const rebuild = reuseConversation && needsRebuild(turn.number, session);
+    const transition =
+      !reuseConversation || rebuild
+        ? sceneTransition(this.store.database, turn.parentTurnId, turn.id)
+        : undefined;
+    const context: TurnContext = {
       gameId: game.id,
       turnNumber: turn.number,
       totalTurns: game.totalTurns,
       world: game.world,
       backdrops: rememberedBackdrops(this.store.database, game.id),
       openPromises: this.store.getOpenPromises(game.id),
-      ...(needsRebuild(turn.number, session)
-        ? { rebuild: this.store.getRebuildContext(game.id, reuseConversation) }
+      ...(transition === undefined ? {} : { transition }),
+      ...(rebuild
+        ? { rebuild: this.store.getRebuildContext(game.id) }
         : session === undefined
           ? {}
           : {
@@ -271,6 +283,16 @@ export class StoryEngine {
             }),
       ...(draft === undefined ? {} : { draft }),
     };
+    if (!reuseConversation) {
+      const { user, references } = apiScenePrompt(context, turn.input);
+      context.chat = prepareTextChat(
+        this.store.database,
+        turn,
+        user,
+        references,
+      );
+    }
+    return context;
   }
 
   private complete(turn: Turn, game: Game, outcome: string | null): void {

@@ -1,5 +1,6 @@
 export type {
   Choice,
+  ChatMessage,
   HeroContext,
   ImageRequest,
   Line,

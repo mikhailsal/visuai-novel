@@ -93,6 +93,8 @@ export type SessionRef = {
 };
 export type SessionSnapshot = SessionRef & { tokenCount: number };
 
+export type ChatMessage = { role: "user" | "assistant"; content: string };
+
 export type TurnContext = {
   gameId: string;
   turnNumber: number;
@@ -102,6 +104,13 @@ export type TurnContext = {
   openPromises: OpenPromise[];
   rebuild?: string;
   catchup?: string;
+  chat?: { history: ChatMessage[]; user: string; references: string };
+  transition?: {
+    background: string;
+    time: string;
+    cast: string[];
+    reaction: Line[];
+  };
   draft?: { input: PlayerInput; events: StageEvent[] };
   session?: SessionRef;
 };

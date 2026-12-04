@@ -35,7 +35,7 @@ export function buildRebuildContext(input: RebuildContext): string {
     clip("Летопись", input.chronicle.join("\n"), 16_000),
     clip("Последние сыгранные ходы", turnText(input.turns.slice(-8)), 32_000),
   ].filter((section) => section.length > 0);
-  return `${sections.join("\n\n")}\n\nПиши следующий ход только по этой памяти. Несыгранные варианты и реакции не являются событиями истории.`;
+  return `${sections.join("\n\n")}\n\nСчитай сыгранное установленным. Несыгранные варианты и реакции не являются событиями истории.`;
 }
 
 function promiseText(promises: RebuildPromise[]): string {

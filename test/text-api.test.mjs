@@ -9,8 +9,11 @@ import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { StoryEngine } from "../dist/engine/index.js";
+import { Narrator } from "../dist/narrator/index.js";
 import { locations } from "../dist/server/files.js";
 import { Runtime } from "../dist/server/runtime.js";
+import { StoryStore } from "../dist/store/index.js";
 import {
   AgyWriter,
   createWriter,
@@ -22,7 +25,82 @@ const fixture = (name) =>
 const stage = (text) => packet({ choices: [{ delta: { content: text } }] });
 const finish = packet({ choices: [{ finish_reason: "stop" }] });
 const closingNote = "Проводник всегда носит два ключа.";
+const chosenFact = "За синей дверью есть аптечка.";
+const unplayedFact = "Запасной ключ лежит на крыше.";
 const done = "data: [DONE]\n\n";
+
+// Value: protects=oversized API requests remain local and do not affect later sends;
+// fails_when=a large UTF-8 payload reaches the provider or leaves the session busy;
+// why_new=existing tests only exercise upstream and transport rejections;
+// seam=none; no_claim=upstream model input capacity.
+test("the writer rejects oversized UTF-8 requests before contacting the proxy", async (t) => {
+  const proxy = await fakeProxy(t, [success("ok")]);
+  const session = await proxy.writer.open({
+    system: "rules",
+    purpose: "scene",
+  });
+  t.after(() => session.close());
+  await assert.rejects(
+    Array.fromAsync(session.send("я".repeat(300_000))),
+    /TEXT_API_INPUT_LIMIT/u,
+  );
+  assert.equal(proxy.received.length, 0);
+  assert.deepEqual(await Array.fromAsync(session.send("continue")), ["ok"]);
+});
+
+// Value: protects=a long saved scene can finish without resending or losing old cards;
+// fails_when=retry sends the full transcript, loses the last card, or rewrites saved dialogue;
+// why_new=the existing draft-recovery test uses only two saved cards;
+// seam=none; no_claim=continuation prose quality.
+test("an oversized saved continuation sends a bounded excerpt and keeps its cards", async (t) => {
+  const proxy = await fakeProxy(t, [
+    success(fixture("arc-turn2.jsonl").trim().split("\n").slice(-2).join("\n")),
+  ]);
+  const store = new StoryStore(":memory:");
+  t.after(() => store.close());
+  const game = store.createGame("long-draft", 6, {
+    notes: "",
+    heroes: [],
+    places: [],
+    musicTags: [],
+  });
+  const opening = store.beginOpening(game.id).turn;
+  const foundation = fixture("arc-turn1.jsonl")
+    .trim()
+    .split("\n")
+    .map(JSON.parse);
+  for (const row of foundation) store.appendStageEvent(opening.id, row);
+  store.completeTurn(opening.id, null);
+  const { turn } = store.acceptAction(
+    game.id,
+    opening.id,
+    { kind: "typed", text: "Жду." },
+    "wait",
+  );
+  const frame = JSON.parse(fixture("arc-turn2.jsonl").split("\n")[0]);
+  store.appendStageEvent(turn.id, frame);
+  const lines = Array.from({ length: 500 }, (_, index) => ({
+    kind: "line",
+    speaker: "Рассказчик",
+    expression: null,
+    text: `Карточка ${index}. ${"Тихо в депо. ".repeat(45)}`,
+  }));
+  lines.at(-1).text += "я".repeat(12_000) + "Свет погас.";
+  for (const line of lines) store.appendStageEvent(turn.id, line);
+  store.markRetry(turn.id, "Interrupted continuation");
+  const engine = new StoryEngine(store, new Narrator({ writer: proxy.writer }));
+  engine.resume(game.id);
+  await engine.waitForTurn(turn.id);
+  const prompt = proxy.received[0].body.messages.at(-1).content;
+  assert.ok(Buffer.byteLength(prompt) < 20 * 1024);
+  assert.match(prompt, /Свет погас\./u);
+  assert.doesNotMatch(prompt, /Карточка 0\./u);
+  assert.equal(store.getTurn(turn.id).status, "complete");
+  assert.deepEqual(
+    store.getStageEvents(turn.id).filter(({ kind }) => kind === "line"),
+    lines,
+  );
+});
 
 // Value: protects=writer startup rejects unusable configuration before sending;
 // fails_when=invalid model IDs or unsafe base URL options are accepted;
@@ -249,6 +327,10 @@ test("other API models receive scene context as ordinary messages", async (t) =>
   await session.close();
 });
 
+// Value: protects=the persisted API prefix preserves played facts, witnesses, and the visible cast;
+// fails_when=choice effects leak from an unplayed branch or the handoff reverts to the scene roster;
+// why_new=prior assertions checked reaction text and a legacy stage with no per-card cast;
+// seam=none; no_claim=provider interpretation of the request (local fake proxy).
 test("API prep repairs JSON, and continuation repairs a durable draft after reopening an agy save", async (t) => {
   const next = fixture("arc-turn2.jsonl").trim().split("\n");
   const cut = Promise.withResolvers();
@@ -264,7 +346,7 @@ test("API prep repairs JSON, and continuation repairs a durable draft after reop
     success("{}"),
     success(fixture("prep-world.json")),
     success(fixture("prep-story.json")),
-    success(fixture("arc-turn1.jsonl")),
+    success(openingWithChoiceFacts()),
     async (reply) => {
       reply
         .writeHead(200, { "Content-Type": "text/event-stream" })
@@ -273,6 +355,7 @@ test("API prep repairs JSON, and continuation repairs a durable draft after reop
       reply.end();
     },
     success(repair),
+    success(fixture("arc-turn3.jsonl")),
   ]);
   const root = await mkdtemp(join(tmpdir(), "novel-api-"));
   const options = {
@@ -323,7 +406,10 @@ test("API prep repairs JSON, and continuation repairs a durable draft after reop
     runtime.state().events.filter(({ data }) => data.kind === "stage").length,
     1,
   );
+  runtime.command("action", { turn: 2, key: "continue-again", choice: 0 });
+  await event(runtime, 3, "accepted");
   assertCacheRequests(proxy.received.slice(3), gameId, before[0].data.text);
+  assertRepairedHistory(proxy.received.slice(4), JSON.parse(next[3]).text);
 });
 
 function savePartialCursor(runtime, line) {
@@ -348,31 +434,125 @@ function assertPreparation(requests) {
   assert.equal(typeof requests[1].body.messages[0].content, "string");
 }
 
+function openingWithChoiceFacts() {
+  const events = fixture("arc-turn1.jsonl").trim().split("\n").map(JSON.parse);
+  const { choices } = events.find(({ kind }) => kind === "choices");
+  choices[0].effects.facts = [chosenFact];
+  choices[0].reaction.at(-1).cast = ["Вера"];
+  choices[1].effects.facts = [unplayedFact];
+  return events.map((event) => JSON.stringify(event)).join("\n");
+}
+
 function assertCacheRequests(requests, gameId, savedLine) {
-  const [opening, next, retry] = requests.map(({ body }) => body);
-  const system = (body) => body.messages[0].content;
-  for (const body of [opening, next, retry]) {
-    assert.equal(body.messages.length, 2);
+  const [opening, next, retry, later] = requests.map(({ body }) => body);
+  const [system, openingUser] = opening.messages;
+  for (const body of [opening, next, retry, later]) {
     assert.equal(body.session_id, gameId);
-    assert.ok(system(body)[0].text.includes(closingNote));
     assert.deepEqual(body.reasoning, { enabled: false });
-    assert.deepEqual(
-      system(body).map((block) => block.cache_control),
-      [{ type: "ephemeral" }, { type: "ephemeral" }],
-    );
+    assert.deepEqual(body.cache_control, { type: "ephemeral" });
+    assert.deepEqual(body.messages[0], system);
   }
-  assert.deepEqual(system(opening), system(next));
-  assert.deepEqual(system(opening)[0], system(retry)[0]);
-  assert.ok(!system(next)[1].text.includes("Новый мастер"));
-  assert.ok(system(retry)[1].text.includes("Новый мастер"));
+  assert.deepEqual(
+    system.content.map(({ cache_control }) => cache_control),
+    [{ type: "ephemeral" }, { type: "ephemeral" }],
+  );
+  assert.ok(system.content[0].text.includes(closingNote));
   const secret = JSON.parse(fixture("prep-story.json")).secret[0].fact;
-  assert.ok(system(next)[0].text.includes(secret));
+  assert.ok(system.content[0].text.includes(secret));
+  assert.deepEqual(
+    opening.messages.map(({ role }) => role),
+    ["system", "user"],
+  );
+  assert.match(openingUser.content, /Открой историю/u);
+
+  const [, reusedOpening, openingAssistant, nextUser] = next.messages;
+  assert.deepEqual(
+    next.messages.map(({ role }) => role),
+    ["system", "user", "assistant", "user"],
+  );
+  assert.deepEqual(reusedOpening, openingUser);
+  assertPlayedScene(openingAssistant.content, "arc-turn1.jsonl");
+  assert.ok(!openingAssistant.content.includes(secret));
+  assert.ok(!openingAssistant.content.includes(chosenFact));
+  assert.ok(!openingAssistant.content.includes(unplayedFact));
+  const factNote = nextUser.content
+    .split("\n")
+    .find((line) => line.startsWith("[") && line.includes(chosenFact));
+  assert.ok(factNote, "the request carries the committed choice facts");
+  const fact = JSON.parse(factNote).find(({ text }) => text === chosenFact);
+  assert.deepEqual(fact.witnesses, ["Семён Ильич", "Вера"]);
+  assert.deepEqual(fact.knownBy, fact.witnesses);
+  assert.ok(!nextUser.content.includes(unplayedFact));
+  assert.deepEqual(retry.messages.slice(0, -1), next.messages.slice(0, -1));
+  const retryUser = retry.messages.at(-1);
+  assert.equal(retryUser.role, "user");
+  assert.ok(retryUser.content.startsWith(nextUser.content));
   assert.doesNotMatch(
-    next.messages[1].content,
+    nextUser.content,
     /^(Основа|Тайна, игроку не показывается):/mu,
   );
-  assert.match(next.messages[1].content, /Последние сыгранные ходы/u);
-  assert.ok(retry.messages[1].content.includes(savedLine));
+  assertSceneHandoff(nextUser.content);
+  assertSceneHandoff(retryUser.content);
+  assert.doesNotMatch(
+    nextUser.content,
+    /Новый мастер|Последние сыгранные ходы/u,
+  );
+  assert.match(
+    retryUser.content.slice(nextUser.content.length),
+    /Новый мастер/u,
+  );
+  assert.ok(
+    retryUser.content.slice(nextUser.content.length).includes(savedLine),
+  );
+}
+
+function assertRepairedHistory(requests, repairedLine) {
+  const [next, , later] = requests.map(({ body }) => body.messages);
+  assert.deepEqual(later.slice(0, next.length), next);
+  assert.deepEqual(
+    later.slice(next.length).map(({ role }) => role),
+    ["assistant", "user"],
+  );
+  const repaired = later[next.length].content;
+  assert.equal(repaired.split(repairedLine).length - 1, 1);
+  assertPlayedScene(repaired, "arc-turn2.jsonl");
+  assert.ok(repaired.includes(`${chosenFact} (свидетели: Семён Ильич, Вера`));
+  assert.ok(!repaired.includes(unplayedFact));
+  assert.equal(later.at(-1).content.split("Новый мастер").length - 1, 1);
+}
+
+function assertPlayedScene(prompt, name) {
+  const events = fixture(name).trim().split("\n").map(JSON.parse);
+  const [start, ...rows] = prompt.split("\n");
+  assert.equal(start, "<played_scene>");
+  assert.equal(rows.pop(), "</played_scene>");
+  const archived = rows.map(JSON.parse);
+  assert.ok(archived.every(({ kind }) => kind !== "choices"));
+  assert.equal(archived.at(-1).kind, "memory");
+  assert.ok(prompt.includes(events.find(({ kind }) => kind === "line").text));
+  const { choices } = events.find(({ kind }) => kind === "choices");
+  for (const choice of choices) {
+    assert.ok(!prompt.includes(choice.label));
+    for (const { text } of choice.reaction) assert.ok(!prompt.includes(text));
+  }
+}
+
+function assertSceneHandoff(prompt) {
+  const [stage, ...events] = fixture("arc-turn1.jsonl")
+    .trim()
+    .split("\n")
+    .map(JSON.parse);
+  const { choices } = events.find((event) => event.kind === "choices");
+  assert.ok(
+    prompt.includes(`Текущий кадр: ${stage.background}, ${stage.time}.`),
+  );
+  assert.ok(prompt.includes("В кадре: Вера."));
+  for (const { speaker, text } of choices[0].reaction) {
+    assert.ok(prompt.includes(`${speaker}: ${text}`));
+  }
+  for (const { text } of choices[1].reaction) {
+    assert.ok(!prompt.includes(text));
+  }
 }
 
 function usingLegacySession(file, gameId) {
