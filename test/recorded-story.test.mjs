@@ -150,6 +150,10 @@ test("start can be retried after the current-game file becomes writable", async 
   assert.equal(JSON.parse(await readFile(current, "utf8")).id, run.gameId);
 });
 
+// Value: protects=an explicit custom-world retry requires notes and preserves the saved game on validation failure;
+// fails_when=a retry silently ignores an edited mode when no notes are supplied;
+// why_new=existing retry assertions cover unchanged notes and stale game IDs;
+// seam=none; no_claim=generated story quality (recorded writer).
 test("a preparation retry from an older tab cannot replace the current story", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "novel-prep-retry-"));
   const writer = new RecordedWriter();
@@ -169,14 +173,34 @@ test("a preparation retry from an older tab cannot replace the current story", a
     await runtime.stop();
     await rm(root, { recursive: true, force: true });
   });
-  const first = runtime.command("start", { notes: "First", turnLimit: 6 });
+  const notes = { notes: "First", notesMode: "depot" };
+  const first = runtime.command("start", { ...notes, turnLimit: 6 });
+  const readNotes = async () =>
+    JSON.parse(await readFile(join(root, "current.json"), "utf8")).notes;
+  assert.match(await readNotes(), /Игрок: новый слесарь/u);
+  assert.match(await readNotes(), /вагон номер 12/u);
+  assert.match(await readNotes(), /First/u);
   const waitForError = async () => {
     for (let i = 0; i < 100 && runtime.state().phase !== "error"; i++)
       await delay(10);
     assert.equal(runtime.state().phase, "error");
   };
   await waitForError();
-  runtime.command("retry", { gameId: first.gameId, notes: "Second" });
+  assert.throws(
+    () =>
+      runtime.command("retry", { gameId: first.gameId, notesMode: "custom" }),
+    { status: 400 },
+  );
+  assert.equal(runtime.state().gameId, first.gameId);
+  assert.match(await readNotes(), /First/u);
+  runtime.command("retry", { gameId: first.gameId, ...notes });
+  await waitForError();
+  assert.equal(runtime.state().gameId, first.gameId);
+  runtime.command("retry", {
+    gameId: first.gameId,
+    notes: "Second",
+    notesMode: "custom",
+  });
   await waitForError();
   const current = runtime.state().gameId;
   assert.notEqual(current, first.gameId);
@@ -185,10 +209,7 @@ test("a preparation retry from an older tab cannot replace the current story", a
     { status: 409 },
   );
   assert.equal(runtime.state().gameId, current);
-  assert.equal(
-    JSON.parse(await readFile(join(root, "current.json"), "utf8")).notes,
-    "Second",
-  );
+  assert.equal(await readNotes(), "Second");
   available = true;
   runtime.command("retry", { gameId: current });
   assert.equal((await settled(runtime, 1)).gameId, current);

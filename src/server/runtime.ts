@@ -21,6 +21,7 @@ import {
   readJson,
   locations,
   newRun,
+  revisedRun,
   worldContext,
   type Run,
 } from "./files.js";
@@ -72,9 +73,11 @@ export class Runtime implements Application {
   private readonly tags: string[];
   private readonly renderer: Renderer;
   private readonly lease: DatabaseSync;
+  private readonly notesPath: string;
 
   constructor(private readonly options: Options) {
     const { root, src } = options;
+    this.notesPath = join(src, "../worlds/depo/notes.md");
     this.writer = options.writer ?? createWriter(this.abort.signal);
     mkdirSync(root, { recursive: true, mode: 0o700 });
     this.lease = new DatabaseSync(join(root, "runtime.lock.sqlite"));
@@ -332,10 +335,7 @@ export class Runtime implements Application {
         body.newGame === true &&
         old?.store.getGame(old.run.id).phase === "finished";
       if (!this.run || replace) {
-        const run = newRun(
-          body,
-          join(this.options.src, "../worlds/depo/notes.md"),
-        );
+        const run = newRun(body, this.notesPath);
         atomicJson(join(this.options.root, "current.json"), run);
         if (old) {
           old.gallery.close();
@@ -406,11 +406,8 @@ export class Runtime implements Application {
   }
 
   private retryPreparation(body: Body) {
-    if (body.notes !== undefined && this.run && body.notes !== this.run.notes) {
-      const updated = newRun(
-        { notes: body.notes, turnLimit: this.run.turnLimit },
-        join(this.options.src, "../worlds/depo/notes.md"),
-      );
+    const updated = revisedRun(body, this.run, this.notesPath);
+    if (updated) {
       atomicJson(join(this.options.root, "current.json"), updated);
       this.run = updated;
     }

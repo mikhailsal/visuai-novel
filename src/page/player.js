@@ -1,7 +1,7 @@
 /* global document, window */
 import { MusicPlayer } from "/music/browser-player.js";
 import { api, readState } from "/page/api.js";
-import { createSceneUi, elements } from "/page/scene-ui.js";
+import { createSceneUi, elements, worldNotes } from "/page/scene-ui.js";
 import { SceneWait } from "/page/scene-wait.js";
 import { musicControls, shouldAutoEnableMusic } from "/page/player-controls.js";
 import {
@@ -16,6 +16,7 @@ import {
 import * as replayPlayer from "/page/replay-player.js";
 
 const el = elements();
+const readWorldNotes = worldNotes(el);
 const game = {
   choices: null,
   current: null,
@@ -52,6 +53,7 @@ function setStartBusy() {
   const busy = game.starting || game.state?.phase === "preparing";
   el.startForm.setAttribute("aria-busy", String(busy));
   el.notes.disabled = busy;
+  el.customWorld.disabled = busy;
   el.startButton.disabled = busy;
   if (busy) el.startButton.textContent = "Готовим историю…";
 }
@@ -389,7 +391,7 @@ el.startForm.addEventListener("submit", async (event) => {
       body: JSON.stringify({
         ...(game.creating ? { newGame: true } : {}),
         ...(retry ? { gameId: game.state.gameId } : {}),
-        ...(retry && !el.notes.value.trim() ? {} : { notes: el.notes.value }),
+        ...readWorldNotes(retry),
       }),
     });
     game.creating = false;
@@ -477,6 +479,7 @@ el.restartButton.addEventListener("click", () => {
   el.enterButton.hidden = true;
   el.startForm.hidden = false;
   el.notes.value = "";
+  el.customWorld.checked = false;
   el.welcomeCopy.textContent =
     "Вернитесь в депо или задайте мир новой истории.";
   status("Можно начать новую историю.");

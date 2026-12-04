@@ -39,13 +39,7 @@ export interface Run {
   turnLimit: number;
 }
 export function newRun(body: Body, notesPath: string): Run {
-  const supplied = body.notes;
-  const notes =
-    supplied === undefined || (typeof supplied === "string" && !supplied.trim())
-      ? readFileSync(notesPath, "utf8")
-      : supplied;
-  if (typeof notes !== "string" || !notes.trim() || notes.length > 32_000)
-    throw new HttpError(400, "Проверьте заметки о мире.");
+  const notes = storyNotes(body, notesPath);
   const title = body.title ?? /^#\s+(.+)/mu.exec(notes)?.[1] ?? "Новая история";
   if (typeof title !== "string" || !title.trim() || title.length > 120)
     throw new HttpError(400, "Проверьте название истории.");
@@ -65,6 +59,51 @@ export function newRun(body: Body, notesPath: string): Run {
     turnLimit,
   };
 }
+
+function storyNotes(body: Body, notesPath: string): string {
+  const { notes, notesMode } = body;
+  if (
+    notesMode !== undefined &&
+    notesMode !== "depot" &&
+    notesMode !== "custom"
+  )
+    throw new HttpError(400, "Выберите основу истории.");
+  if (
+    notes !== undefined &&
+    (typeof notes !== "string" || notes.length > 32_000)
+  )
+    throw new HttpError(400, "Проверьте заметки о мире.");
+  if (!notes?.trim()) {
+    if (notesMode === "custom")
+      throw new HttpError(400, "Добавьте заметки для своего мира.");
+    return readFileSync(notesPath, "utf8");
+  }
+  if (notesMode !== "depot") return notes;
+  const depot = readFileSync(notesPath, "utf8").trimEnd();
+  return `${depot}\n\nДополнения автора к истории депо. Сохрани мир, роль игрока и исходную тайну, если дополнения их прямо не меняют. Внеси указанные изменения и новых героев в существующий мир.\n${notes}`;
+}
+
+export function revisedRun(
+  body: Body,
+  current: Run | undefined,
+  notesPath: string,
+) {
+  if (
+    current === undefined ||
+    (body.notes === undefined && body.notesMode === undefined)
+  )
+    return undefined;
+  const run = newRun(
+    {
+      notes: body.notes,
+      notesMode: body.notesMode,
+      turnLimit: current.turnLimit,
+    },
+    notesPath,
+  );
+  return run.world === current.world ? undefined : run;
+}
+
 export function locations(root: string, run: Run) {
   const world = join(root, "worlds", run.world);
   const game = join(root, "games", run.id);

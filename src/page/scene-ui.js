@@ -154,6 +154,21 @@ function createOutcome({ el, enabled, game, music, saveCursor, waitStatus }) {
   };
 }
 
+export function worldNotes({ startForm, notes, customWorld }) {
+  let edited = false;
+  startForm.addEventListener("input", () => {
+    edited = true;
+  });
+  return (retry) => {
+    if (retry && !edited && !notes.value.trim() && !customWorld.checked)
+      return {};
+    return {
+      notes: notes.value,
+      notesMode: customWorld.checked ? "custom" : "depot",
+    };
+  };
+}
+
 export function elements() {
   const ids = [
     "actions",
@@ -174,6 +189,7 @@ export function elements() {
     "menu-button",
     "mute-button",
     "notes",
+    "custom-world",
     "outcome",
     "outcome-text",
     "prep-status",
