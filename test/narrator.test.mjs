@@ -214,6 +214,57 @@ test("engine-owned repair completes an incomplete ending without replaying lines
   assert.equal(writer.prompts.length, 2);
 });
 
+// Value: protects=warm agy repair preserves the playable prefix and appends its tail;
+// fails_when=repair replays the prefix, omits the tail, or opens another conversation;
+// why_new=opening repair and cold draft tests cannot detect warm continuation regressions;
+// seam=none; no_claim=provider output quality (recorded response strings).
+test("a warm narrator repairs a continuation after the saved dialogue", async () => {
+  const [stage, first, second, third, fourth, ...ending] = scene()
+    .trim()
+    .split("\n");
+  const prefix = [stage, first, second, first, third];
+  const withNewCast = JSON.stringify({ ...JSON.parse(third), cast: [] });
+  const portrait = JSON.stringify({
+    kind: "portrait",
+    name: "Семён",
+    look: "Мокрое пальто.",
+  });
+  const cases = [
+    { replay: [first, third], tail: [fourth] },
+    { replay: [first, portrait, third], tail: [fourth], added: [portrait] },
+    { replay: [], tail: [first, fourth] },
+    { replay: [], tail: [withNewCast, fourth] },
+  ];
+  const input = { kind: "typed", text: "Продолжаю." };
+  const turn = { ...context(), turnNumber: 2, totalTurns: 3 };
+  for (const { replay, tail, added = [] } of cases) {
+    const writer = fakeWriter([
+      prefix.join("\n") + "\n",
+      [...replay, ...tail, ...ending].join("\n") + "\n",
+    ]);
+    const narrator = new AgyNarrator({ writer });
+    const events = [];
+    await assert.rejects(async () => {
+      for await (const event of narrator.playTurn(turn, input))
+        events.push(event);
+    }, ProtocolError);
+    const repair = await collect(
+      narrator.repairTurn(
+        { ...turn, draft: { input, events } },
+        "missing tail",
+      ),
+    );
+    const expected = await parseTurn(
+      chunks([...prefix, ...added, ...tail, ...ending].join("\n")),
+      protocolWorld(world),
+      false,
+    );
+    assert.deepEqual([...events, ...repair], expected.events);
+    assert.equal(writer.opens.length, 1);
+    assert.ok(writer.prompts[1].includes(JSON.stringify(events.at(-1))));
+  }
+});
+
 test("a reopened narrator sees the real saved prefix when completing memory", async () => {
   const writer = fakeWriter([JSON.stringify(memoryEvent()) + "\n"]);
   const parsed = await parseTurn(chunks(scene()), protocolWorld(world), false);

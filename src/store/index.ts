@@ -146,9 +146,11 @@ export class StoryStore {
     });
   }
 
-  appendStageEvent(turnId: number, event: StageEvent): void {
+  appendStageEvent(id: number, event: StageEvent, buffer?: number): void {
     transaction(this.database, () => {
-      this.appendEvent(turnId, event);
+      if (event.kind === "stage" && buffer !== undefined)
+        appendPrivateEvent(this.database, id, "continuation_buffer", buffer);
+      this.appendEvent(id, event);
     });
   }
 
@@ -159,7 +161,7 @@ export class StoryStore {
   completeTurn(
     turnId: number,
     outcome: string | null,
-    session?: SessionSnapshot,
+    session?: SessionSnapshot | null,
   ): void {
     transaction(this.database, () => {
       const turn = this.getTurn(turnId);
@@ -173,7 +175,8 @@ export class StoryStore {
         )
         .run(phase, turnId, outcome, turn.gameId);
       publishTerminal(this.database, turnId);
-      if (session !== undefined) this.saveSession(turn.gameId, session);
+      if (session === null) this.clearSession(turn.gameId);
+      else if (session !== undefined) this.saveSession(turn.gameId, session);
       this.appendPublic(turnId, "accepted", { kind: "accepted" });
     });
   }
@@ -232,8 +235,8 @@ export class StoryStore {
     return row === undefined ? 0 : number(row.event_id);
   }
 
-  getRebuildContext(gameId: string): string {
-    return rebuildContext(this.database, gameId);
+  getRebuildContext(gameId: string, includeFoundation = true): string {
+    return rebuildContext(this.database, gameId, includeFoundation);
   }
 
   getDraft(
@@ -315,11 +318,7 @@ export class StoryStore {
     }
     if (event.kind === "memory") {
       this.applyMemory(turnId, event.facts, event.promises, event.resolved);
-      this.database
-        .prepare(
-          "INSERT INTO turn_events(turn_id, kind, private_json, created_at) VALUES (?, 'memory', ?, ?)",
-        )
-        .run(turnId, stringify(event), Date.now());
+      appendPrivateEvent(this.database, turnId, event.kind, event);
       return;
     }
     if (event.kind === "choices") {

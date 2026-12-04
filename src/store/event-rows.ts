@@ -27,23 +27,23 @@ export function readPublicEvents(
   afterId: number,
   turnNumber?: number,
 ): PublicEvent[] {
-  return readEvents(database, gameId, afterId, turnNumber, false);
+  return readEvents(database, gameId, afterId, turnNumber);
 }
 
 /**
- * Reader-facing events do not reveal a streaming scene one line at a time.
- * The player's submitted text and choice reactions are durable immediately;
- * all other scene material is released as one card after completion. A retry
- * deliberately releases its saved prefix and error so recovery remains
- * visible and its event IDs are never skipped.
+ * Continuations publish the stage with their initial buffer, then each
+ * subsequent line. The terminal receives a public ID on completion.
+ * A retry releases its saved prefix, including an orphan stage, so a client
+ * that sees the retry marker never skips an older ID.
  */
 export function readPlayableEvents(
   database: DatabaseSync,
   gameId: string,
   afterId: number,
   turnNumber?: number,
+  continuationBuffer = 0,
 ): PublicEvent[] {
-  return readEvents(database, gameId, afterId, turnNumber, true);
+  return readEvents(database, gameId, afterId, turnNumber, continuationBuffer);
 }
 
 function readEvents(
@@ -51,29 +51,37 @@ function readEvents(
   gameId: string,
   afterId: number,
   turnNumber: number | undefined,
-  playable: boolean,
+  continuationBuffer?: number,
 ) {
-  // A failed attempt releases its saved prefix. Its new repair lines remain
-  // buffered until that repair completes or publishes another retry marker.
-  const visibility = playable
-    ? `AND (t.status='complete' OR e.kind IN ('player','reaction')
-     OR (e.id <= (SELECT MAX(marker.id) FROM turn_events marker
-           WHERE marker.turn_id=t.id AND marker.kind='retry')))`
+  const streaming = continuationBuffer
+    ? `OR (t.number > 1 AND e.kind IN ('stage','line')
+       AND (SELECT COUNT(*) FROM turn_events line
+            WHERE line.turn_id=t.id AND line.kind='line')
+           >= COALESCE((SELECT CAST(buffer.private_json AS INTEGER) FROM turn_events buffer
+                        WHERE buffer.turn_id=t.id AND buffer.kind='continuation_buffer'
+                        ORDER BY buffer.id LIMIT 1), ?))`
     : "";
+  const eligible =
+    continuationBuffer === undefined
+      ? ""
+      : `AND (t.status='complete' OR e.kind IN ('player','reaction') ${streaming}
+     OR (e.id <= (SELECT MAX(marker.id) FROM turn_events marker
+           WHERE marker.turn_id=t.id AND marker.kind='retry')))`;
   const filter = turnNumber === undefined ? "" : "AND t.number = ?";
   const rows = database
     .prepare(
       `
     SELECT e.id, t.number, e.public_json FROM turn_events e JOIN turns t ON t.id = e.turn_id
     WHERE t.game_id = ? AND e.id > ? ${filter} AND e.public_json IS NOT NULL
-      ${visibility}
+      ${eligible}
     ORDER BY e.id
   `,
     )
     .all(
-      ...(turnNumber === undefined
-        ? [gameId, afterId]
-        : [gameId, afterId, turnNumber]),
+      gameId,
+      afterId,
+      ...(turnNumber === undefined ? [] : [turnNumber]),
+      ...(continuationBuffer ? [continuationBuffer] : []),
     );
   return rows.map((row) => ({
     id: number(row.id),

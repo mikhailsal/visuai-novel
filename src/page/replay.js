@@ -123,14 +123,23 @@ export function shouldRevealActions({
   );
 }
 
-// Whole scenes are delivered together. The only reader wait is the branch
-// boundary after a submitted action or a stored reaction, while the next scene
-// is being prepared.
-export function shouldWaitForNextScene({ choices, current, outcome }) {
+// Called on an empty reading queue. An API continuation can run out of
+// available cards before its terminal event has arrived.
+export function shouldWaitForNextScene({
+  choices,
+  current,
+  outcome,
+  failedTurn,
+  state,
+}) {
+  const streaming =
+    state?.streamContinuations === true &&
+    current?.turn > 1 &&
+    (!failedTurn || state.sceneTiming?.active?.turn === current.turn);
   return (
     choices === null &&
     outcome === null &&
-    (!current || current.data?.kind === "reaction")
+    (!current || current.data?.kind === "reaction" || streaming)
   );
 }
 

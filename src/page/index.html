@@ -24,9 +24,7 @@
           </p>
           <div class="prep-status" id="prep-status">Открываем игру…</div>
           <form id="start-form" class="start-form">
-            <label for="notes"
-              >Заметки к истории <span>необязательно</span></label
-            >
+            <label for="notes">Заметки к истории</label>
             <textarea
               id="notes"
               maxlength="32000"
@@ -34,6 +32,10 @@
               rows="3"
               placeholder="Город, герои, тайна или настроение…"
             ></textarea>
+            <label for="custom-world">
+              <input id="custom-world" type="checkbox" /> Начать со своего мира
+              <span>· по умолчанию заметки дополняют историю депо</span>
+            </label>
             <button class="primary" id="start-button" type="submit">
               Начать игру <span aria-hidden="true">→</span>
             </button>

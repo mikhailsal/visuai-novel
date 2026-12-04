@@ -13,6 +13,49 @@ const world = {
   musicTags: ["rain"],
 };
 
+// Value: protects=a rebuilt writer receives the played reaction and the legacy visible cast;
+// fails_when=the handoff omits the reaction or treats silent legacy roster members as visible;
+// why_new=warm API handoff fixtures use explicit card casts and do not change writers;
+// seam=none; no_claim=live model interpretation of the handoff.
+test("Antigravity rebuild uses the played reaction and visible cast from an API save", async (t) => {
+  const store = new StoryStore(":memory:");
+  t.after(() => store.close());
+  store.createGame("game", 2, {
+    ...world,
+    heroes: [
+      ...world.heroes,
+      { id: "semen", name: "Семён", poses: ["neutral"] },
+    ],
+  });
+  const api = new StoryEngine(store, {
+    reuseConversation: false,
+    async *playTurn() {
+      yield stage(["Вера", "Семён"]);
+      yield* opening().slice(1);
+    },
+  });
+  const first = api.startOpening("game");
+  await api.waitForTurn(first.turnId);
+
+  let handoff;
+  const agy = new StoryEngine(store, {
+    async *playTurn(context) {
+      handoff = context.transition;
+      yield* ending();
+    },
+  });
+  const next = agy.submitTurn({
+    gameId: "game",
+    parentTurnId: first.turnId,
+    input: { kind: "choice", choiceId: "1", label: "Помочь Вере" },
+    idempotencyKey: "switch-writer",
+  });
+  await agy.waitForTurn(next.turnId);
+  assert.equal(store.getGame("game").phase, "finished");
+  assert.equal(handoff?.reaction[0]?.text, "Спасибо.");
+  assert.deepEqual(handoff.cast, ["Вера"]);
+});
+
 test("choice effects are atomic, private, and idempotent", async (t) => {
   const fixture = await createFixture(t, [opening(), ending()]);
   const first = fixture.engine.startOpening("game");

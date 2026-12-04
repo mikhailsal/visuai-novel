@@ -3,9 +3,13 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { ChatMessage } from "../staging/index.js";
 
 export interface WriterOpenOptions {
   system: string;
+  purpose?: "scene";
+  sceneCache?: { gameId: string; references: string };
+  history?: readonly ChatMessage[];
   conversationId?: string;
   cumulativeInput?: number;
 }
@@ -19,6 +23,7 @@ export interface WriterSession {
 }
 
 export interface Writer {
+  readonly reuseConversation?: boolean;
   retire?(conversationId: string): Promise<void>;
   open(options: WriterOpenOptions): Promise<WriterSession>;
 }
@@ -82,6 +87,7 @@ export class AgyWriter implements Writer {
     ];
     const environment = { ...process.env };
     delete environment.SSH_CONNECTION;
+    delete environment.VN_TEXT_API_KEY;
     const child = this.#spawnProcess(this.#command, args, {
       cwd,
       env: environment,

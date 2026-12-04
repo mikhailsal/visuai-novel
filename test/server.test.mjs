@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -10,7 +11,15 @@ test("the server serves the start page on an ephemeral loopback port", async (t)
   const data = await mkdtemp(join(tmpdir(), "novel-server-"));
   const server = spawn(process.execPath, ["dist/server/index.js"], {
     cwd: process.cwd(),
-    env: { ...process.env, PORT: "0", VN_DATA_DIR: data },
+    env: {
+      ...process.env,
+      PORT: "0",
+      VN_DATA_DIR: data,
+      VN_TEXT_MODE: "api",
+      VN_TEXT_BASE_URL: "http://127.0.0.1:1/v1",
+      VN_TEXT_API_KEY: randomUUID(),
+      VN_TEXT_MODEL: "test-startup-model",
+    },
     stdio: ["ignore", "pipe", "pipe"],
   });
 

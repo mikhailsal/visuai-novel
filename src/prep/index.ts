@@ -1,4 +1,4 @@
-import type { Writer } from "../writers/index.js";
+import { TextApiError, type Writer } from "../writers/index.js";
 
 export type Hero = {
   id: string;
@@ -80,12 +80,14 @@ async function askValidated<T>(
     try {
       return validate(await collectJson(session.send(prompt)));
     } catch (error) {
+      if (error instanceof TextApiError) throw error;
       const reason =
         error instanceof Error ? error.message : "invalid response";
       const repair = `Ошибка проверки: ${reason}. Исправь её и верни полный JSON-объект без пояснений.`;
       try {
         return validate(await collectJson(session.send(repair)));
       } catch (retryError) {
+        if (retryError instanceof TextApiError) throw retryError;
         throw new Error("preparation remained invalid after one repair", {
           cause: retryError,
         });
@@ -264,5 +266,6 @@ const WORLD_RULES = `Ты готовишь мир визуальной нове�
 Формат: {"style":"одна строка: стиль всех картинок","heroes":[{"id":"латинский id","name":"имя","look":"внешность для художника","speech":"манера речи","samples":["две-три реплики"],"wants":"чего хочет","poses":["neutral","ещё пять поз"]}],"places":[{"id":"латиницей","name":"название","look":"описание для художника","times":["время суток"]}]}
 Правила: героев бери из заметок, игрока не описывай; у каждого героя ровно 6 поз, первая neutral; мест от 6 до 10.`;
 const STORY_RULES = `Ты готовишь одну историю в готовом мире. Сцены и диалоги не пиши. ${JSON_ONLY}
-Формат: {"secret":[{"fact":"скрытая правда","known_by":["имена героев"]}],"opening":{"place":"id места","time":"время","cast":["герои"],"situation":"что происходит"}}
-Правила: secret содержит 3–5 фактов и вместе отвечает на тайну; не все герои знают всё; каждый исход из заметок остаётся возможным.`;
+Формат: {"secret":[{"fact":"скрытая правда","known_by":["имена героев"]}],"opening":{"place":"id места","time":"время","cast":["герои"],"situation":"кто игрок, почему он здесь и какое событие требует его внимания прямо сейчас"}}
+Правила: secret содержит 3–5 фактов и вместе отвечает на тайну; не все герои знают всё; каждый исход из заметок остаётся возможным.
+В secret[].known_by и opening.cast копируй точные имена из списка «Герои». Не добавляй туда игрока, должности и новых персонажей. Для opening.place выбери id из списка «Готовые места». Для opening.time скопируй одно из времён именно этого места.`;

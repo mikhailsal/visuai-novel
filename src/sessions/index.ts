@@ -9,6 +9,6 @@ export function needsRebuild(
     (session === undefined ||
       session.completedTurn > turnNumber - 1 ||
       session.completedTurn < 1 ||
-      session.tokenCount >= 60_000)
+      session.tokenCount >= 80_000)
   );
 }

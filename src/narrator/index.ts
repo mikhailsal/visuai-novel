@@ -5,6 +5,7 @@ import {
   type ProtocolWorld,
 } from "../protocol/index.js";
 import type {
+  Line,
   PlayerInput,
   SessionSnapshot,
   StageEvent,
@@ -12,7 +13,7 @@ import type {
   TurnContext,
 } from "../staging/index.js";
 import {
-  AgyWriter,
+  createWriter,
   type Writer,
   type WriterSession,
 } from "../writers/index.js";
@@ -26,16 +27,23 @@ class SessionResumeError extends Error {
   }
 }
 
-/** Milestone-one narrator: one persistent Antigravity conversation per game. */
-export class AgyNarrator implements Staging {
+export class Narrator implements Staging {
   readonly #writer: Writer;
   readonly #system: string;
   readonly #sessions = new Map<string, WriterSession>();
   readonly #partial = new Map<string, StageEvent[]>();
 
   constructor(options: NarratorOptions = {}) {
-    this.#writer = options.writer ?? new AgyWriter();
+    this.#writer = options.writer ?? createWriter();
     this.#system = options.system ?? NARRATOR_RULES;
+  }
+
+  get reuseConversation(): boolean {
+    return this.#writer.reuseConversation !== false;
+  }
+
+  get continuationBuffer(): number {
+    return this.reuseConversation ? 2 : 1;
   }
 
   async *playTurn(
@@ -52,7 +60,10 @@ export class AgyNarrator implements Staging {
     this.#partial.set(key, events);
     try {
       for await (const event of parseTurnStream(
-        session.send(turnPrompt(context, input, resuming)),
+        session.send(
+          context.chat?.user ??
+            turnPrompt(context, input, resuming, this.reuseConversation),
+        ),
         protocolWorld(context.world),
         context.turnNumber === context.totalTurns,
       )) {
@@ -62,11 +73,14 @@ export class AgyNarrator implements Staging {
       this.#partial.delete(key);
     } catch (error) {
       this.#partial.set(key, events);
+      if (!this.reuseConversation) throw error;
       if (!(error instanceof ProtocolError) || (resuming && !events.length)) {
         await this.close(context.gameId);
         throw new SessionResumeError(error);
       }
       throw error;
+    } finally {
+      if (!this.reuseConversation) await this.close(context.gameId);
     }
   }
 
@@ -90,6 +104,8 @@ export class AgyNarrator implements Staging {
       this.#partial.set(key, existing);
       await this.close(context.gameId);
       throw error;
+    } finally {
+      if (!this.reuseConversation) await this.close(context.gameId);
     }
   }
 
@@ -123,6 +139,14 @@ export class AgyNarrator implements Staging {
     existing: StageEvent[],
     includeFoundation: boolean,
   ): AsyncIterable<StageEvent> {
+    const continuesDialogue = context.turnNumber > 1;
+    const shown = continuesDialogue
+      ? existing.flatMap((event) =>
+          event.kind === "line" ? [dialogueKey(event)] : [],
+        )
+      : [];
+    let offsets = shown.map((_, index) => index);
+    let pending: StageEvent[] = [];
     for await (const event of parseTurnStream(
       session.send(
         repairPrompt(
@@ -131,12 +155,37 @@ export class AgyNarrator implements Staging {
           existing,
           context.turnNumber === context.totalTurns,
           includeFoundation,
+          this.reuseConversation,
         ),
       ),
       protocolWorld(context.world),
       context.turnNumber === context.totalTurns,
       existing,
     )) {
+      if (event.kind === "line" && offsets.length) {
+        const key = dialogueKey(event);
+        offsets = offsets
+          .filter((index) => shown[index] === key)
+          .map((index) => index + 1);
+        if (offsets.length) {
+          pending.push(event);
+          if (offsets.at(-1) === shown.length) {
+            yield* pending.filter(({ kind }) => kind === "portrait");
+            pending = [];
+            offsets.pop();
+          }
+          continue;
+        }
+      }
+      if (pending.length) {
+        if (event.kind === "portrait") {
+          pending.push(event);
+          continue;
+        }
+        yield* pending;
+        pending = [];
+        offsets = [];
+      }
       if (!existing.includes(event)) yield event;
     }
   }
@@ -152,7 +201,20 @@ export class AgyNarrator implements Staging {
     let session: WriterSession;
     try {
       session = await this.#writer.open({
-        system: this.#system,
+        ...(this.reuseConversation
+          ? { system: this.#system }
+          : {
+              system: `${this.#system}${context.chat === undefined ? "" : API_HISTORY_RULE}\n\nЗаметки автора:\n${context.world.notes}\n${storyPrelude(context)}`,
+              sceneCache: {
+                gameId: context.gameId,
+                references:
+                  context.chat?.references ?? sceneReferences(context),
+              },
+              ...(context.chat === undefined
+                ? {}
+                : { history: context.chat.history }),
+            }),
+        purpose: "scene",
         ...(context.session === undefined || context.rebuild !== undefined
           ? {}
           : {
@@ -173,39 +235,76 @@ export class AgyNarrator implements Staging {
   }
 }
 
+export { Narrator as AgyNarrator };
+
+export function apiScenePrompt(context: TurnContext, input: PlayerInput) {
+  const { backdrops, ...current } = context;
+  const promises = current.openPromises.length
+    ? ""
+    : "На этот ход открытых обещаний нет.\n";
+  const terminal =
+    context.turnNumber === context.totalTurns
+      ? 'Заверши историю строкой {"kind":"end","outcome":"исход истории в одной фразе"}, затем новой строкой memory.'
+      : 'Заверши новую сцену ровно одной строкой {"kind":"choices","choices":[вариант A, вариант Б, вариант В]}, затем новой строкой memory. Все три варианта должны предлагать разные действия именно в новом кадре. Каждый вариант заполни полями label, reaction (две новые реплики с speaker, expression, text, cast) и effects (facts и promises). Придумай новые тексты для каждого поля и каждой реакции.';
+  return {
+    user: `${promises}${turnPrompt(current, input, false, false)}\nСыгранные сцены в истории чата уже закончены. Сочини новый ответ для действия из этого сообщения. ${terminal} Выведи только JSONL, начиная со stage, затем от 8 до 10 line.`,
+    references: sceneReferences(context) + backdropPrompt(backdrops),
+  };
+}
+
 export function turnPrompt(
   context: TurnContext,
   input: PlayerInput,
   resuming = false,
+  includeFoundation = true,
 ): string {
   const promises =
     context.openPromises.length === 0
       ? ""
       : `Открытые обещания:\n${context.openPromises.map(promiseLine).join("\n")}\n`;
-  const ending =
-    context.turnNumber === context.totalTurns
-      ? `Ход ${String(context.turnNumber)} из ${String(context.totalTurns)}, последний. Напиши заключительную сцену.`
-      : `Ход ${String(context.turnNumber)} из ${String(context.totalTurns)}. История продолжается. Напиши следующую сцену с тремя вариантами выбора; финал только на последнем ходу.`;
+  const finalTurn = context.turnNumber === context.totalTurns;
+  const direction =
+    context.turnNumber === 1
+      ? "Открой историю с подготовленной завязки. В первых карточках покажи, кто игрок, почему он здесь и что сейчас требует его внимания. Если роль игрока не задана, выбери роль, совместимую с заметками."
+      : finalTurn
+        ? "Напиши заключительную сцену."
+        : "Напиши следующую сцену.";
+  const ending = `Ход ${String(context.turnNumber)} из ${String(context.totalTurns)}. ${direction} ${finalTurn ? "Заверши историю событием end." : "Дай три варианта выбора; финал только на последнем ходу."}`;
   const rebuild = context.rebuild === undefined ? "" : `${context.rebuild}\n\n`;
-  const foundation = input.kind === "opening" ? foundationContext(context) : "";
+  const foundation =
+    input.kind === "opening" && includeFoundation
+      ? `Заметки автора:\n${context.world.notes}\n${sceneReferences(context)}${storyPrelude(context)}`
+      : "";
   const references =
-    (resuming || context.rebuild !== undefined) && input.kind !== "opening"
+    includeFoundation &&
+    (resuming || context.rebuild !== undefined) &&
+    input.kind !== "opening"
       ? sceneReferences(context)
       : "";
-  const savedViews = context.backdrops?.length
-    ? `Уже нарисованные варианты мест. Если обстановка осталась такой же, повтори look дословно в background_look, чтобы использовать готовую иллюстрацию. Для обычного вида из карточки опусти background_look.\n${JSON.stringify(context.backdrops)}\n`
-    : "";
-  return `${rebuild}${context.catchup ?? ""}${references}${foundation}${savedViews}${actionPrompt(input)}${promises}${ending}`;
+  const savedViews = backdropPrompt(context.backdrops);
+  return `${rebuild}${context.catchup ?? ""}${references}${foundation}${savedViews}${actionPrompt(input)}${transitionPrompt(context.transition)}${promises}${ending}`;
 }
 
-function foundationContext(context: TurnContext): string {
-  const { world } = context;
-  const story = world.story;
-  const storyText =
-    story === undefined
-      ? ""
-      : `\nТайна, игроку не показывается:\n${story.secret}\n\nНачало: ${story.opening}\n\n`;
-  return `Заметки автора:\n${world.notes}\n${sceneReferences(context)}${storyText}`;
+function backdropPrompt(backdrops: TurnContext["backdrops"]): string {
+  return backdrops?.length
+    ? `Уже нарисованные варианты мест. Если обстановка осталась такой же, повтори look дословно в background_look, чтобы использовать готовую иллюстрацию. Для обычного вида из карточки опусти background_look.\n${JSON.stringify(backdrops)}\n`
+    : "";
+}
+
+function transitionPrompt(transition: TurnContext["transition"]): string {
+  if (transition === undefined) return "";
+  const { background, time, cast, reaction } = transition;
+  const played = reaction.length
+    ? `Реакция, уже сыгранная и показанная игроку:\n${reaction.map(({ speaker, text }) => `${speaker}: ${text}`).join("\n")}\n`
+    : "";
+  return `Текущий кадр: ${background}, ${time}. В кадре: ${cast.join(", ") || "никого"}.\n${played}Продолжай с последствия действия и с нового события. Не переигрывай показанную реакцию и не пересказывай предыдущую сцену. Если игрок меняет место, покажи переход и следуй за ним. Оставшиеся позади персонажи доступны, только пока игрок их видит или слышит.\n`;
+}
+
+function storyPrelude(context: TurnContext): string {
+  const { story } = context.world;
+  return story === undefined
+    ? ""
+    : `\nТайна, игроку не показывается:\n${story.secret}\n\nНачало: ${story.opening}\n\n`;
 }
 
 function sceneReferences(context: TurnContext): string {
@@ -245,13 +344,24 @@ function repairPrompt(
   existing: StageEvent[],
   finalTurn: boolean,
   includeFoundation: boolean,
+  reuseConversation: boolean,
 ): string {
-  const foundation = includeFoundation
-    ? turnPrompt(context, context.draft?.input ?? { kind: "opening" }, true) +
-      "\nСохранённое начало текущей сцены:\n" +
-      existing.map((event) => JSON.stringify(event)).join("\n") +
-      "\n"
-    : "";
+  const foundation =
+    context.chat?.user ??
+    (includeFoundation
+      ? turnPrompt(
+          context,
+          context.draft?.input ?? { kind: "opening" },
+          true,
+          reuseConversation,
+        )
+      : "");
+  const prefix =
+    includeFoundation || context.turnNumber > 1
+      ? "\nСохранённое начало текущей сцены:\n" +
+        savedDraft(existing, reuseConversation) +
+        "\n"
+      : "";
   const terminal = finalTurn ? "end" : "choices";
   let needed = terminal + " и memory";
   if (!existing.some((e) => e.kind === "stage"))
@@ -260,7 +370,46 @@ function repairPrompt(
     needed = "реплики line, " + needed;
   else if (existing.some((e) => e.kind === "end" || e.kind === "choices"))
     needed = "только одну строку memory";
-  return `${foundation}Предыдущий ответ не принят: ${problem}. Продолжи тот же ход. Сохрани уже показанные реплики дословно. Не повторяй их. Пришли ${needed}. Каждое событие на отдельной строке JSON.`;
+  else if (context.turnNumber > 1)
+    needed =
+      "недостающие реплики line после последней сохранённой реплики (до 8–10 всего), если диалог не закончен, затем " +
+      needed;
+  return `${foundation}${prefix}Предыдущий ответ не принят: ${problem}. Продолжи тот же ход. Сохрани уже показанные реплики дословно. Не повторяй их. Пришли ${needed}. Каждое событие на отдельной строке JSON.`;
+}
+
+const apiDraftBudget = 16 * 1024;
+
+function savedDraft(events: StageEvent[], reuseConversation: boolean): string {
+  if (reuseConversation)
+    return events.map((event) => JSON.stringify(event)).join("\n");
+
+  const rows: string[] = [];
+  let remaining = apiDraftBudget;
+  for (const event of events.toReversed()) {
+    const row = JSON.stringify(event);
+    const size = Buffer.byteLength(row) + 1;
+    if (size > remaining) break;
+    remaining -= size;
+    rows.push(row);
+  }
+  const excerpt = rows.reverse().join("\n");
+  if (rows.length === events.length) return excerpt;
+
+  const scene = events.find((event) => event.kind === "stage");
+  const last = events.findLast((event) => event.kind === "line");
+  const frame = scene
+    ? `Место и время сцены: ${JSON.stringify([scene.background.slice(0, 128), scene.time.slice(0, 128)])}.\n`
+    : "";
+  const omitted = events.length - rows.length;
+  const lastLine =
+    last && events.indexOf(last) < omitted
+      ? `Конец последней сохранённой реплики: ${JSON.stringify(last.text.slice(-640))}\n`
+      : "";
+  return `Ранние события сцены сохранены. Ниже только конец черновика.\n${frame}${lastLine}${excerpt}`;
+}
+
+function dialogueKey(line: Line): string {
+  return JSON.stringify([line.speaker, line.expression, line.text, line.cast]);
 }
 
 function turnKey(context: TurnContext): string {
@@ -269,6 +418,9 @@ function turnKey(context: TurnContext): string {
 
 const CARD_CAST_RULES =
   "В stage.cast перечисли героев, которые будут видны хотя бы раз за сцену, включая новых героев. У каждой line и каждой реплики reaction укажи свой cast: имена всех, кого игрок уже видит на этой карточке, включая молчащих. На карточке входа добавь имя, на карточке выхода убери его. Сохраняй расположение оставшихся героев в списке. Для пустого кадра используй []. Упоминание, голос за дверью и заказ портрета сами по себе никого в кадр не добавляют. Игрок и Рассказчик остаются за кадром.";
+
+const API_HISTORY_RULE =
+  "\nТеги <played_scene> отмечают архив сыгранных сцен, где записаны только сохранившиеся события. Новый ответ пиши без тегов: текущая сцена JSONL со своими вариантами и реакциями, затем memory.";
 
 const NARRATOR_RULES = `Ты рассказчик визуальной новеллы. Ты пишешь по-русски, живо и конкретно, без пересказа и без морали.
 Игрок это герой, к которому ты обращаешься на «ты». Его самого на экране нет.

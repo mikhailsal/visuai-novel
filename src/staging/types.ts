@@ -93,6 +93,8 @@ export type SessionRef = {
 };
 export type SessionSnapshot = SessionRef & { tokenCount: number };
 
+export type ChatMessage = { role: "user" | "assistant"; content: string };
+
 export type TurnContext = {
   gameId: string;
   turnNumber: number;
@@ -102,6 +104,13 @@ export type TurnContext = {
   openPromises: OpenPromise[];
   rebuild?: string;
   catchup?: string;
+  chat?: { history: ChatMessage[]; user: string; references: string };
+  transition?: {
+    background: string;
+    time: string;
+    cast: string[];
+    reaction: Line[];
+  };
   draft?: { input: PlayerInput; events: StageEvent[] };
   session?: SessionRef;
 };
@@ -112,6 +121,8 @@ export type PlayerInput =
   | { kind: "typed"; text: string };
 
 export interface Staging {
+  readonly reuseConversation?: boolean;
+  readonly continuationBuffer?: number;
   retire?(conversationId: string): Promise<void>;
   playTurn(context: TurnContext, input: PlayerInput): AsyncIterable<StageEvent>;
   repairTurn(context: TurnContext, problem: string): AsyncIterable<StageEvent>;
