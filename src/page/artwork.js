@@ -195,13 +195,14 @@ export function createArtwork({ el, game, requestPortraitRetry }) {
     );
   };
   let previousStage, gameId;
+  const clear = () => {
+    backdrop.reset();
+    clearCast(el.cast, cast);
+    previousStage = undefined;
+  };
   const render = () => {
     const nextGame = game.state?.gameId;
-    if (gameId !== undefined && nextGame !== gameId) {
-      backdrop.reset();
-      clearCast(el.cast, cast);
-      previousStage = undefined;
-    }
+    if (gameId !== undefined && nextGame !== gameId) clear();
     gameId = nextGame;
     const stage =
       game.stage ||
@@ -246,5 +247,5 @@ export function createArtwork({ el, game, requestPortraitRetry }) {
     previousStage = stage;
     return Promise.all([background, expression()]);
   };
-  return { render };
+  return { render, clear };
 }

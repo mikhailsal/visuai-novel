@@ -10,6 +10,7 @@ export function createSceneUi(deps) {
     showLine: createLineReader(deps, art.render),
     stage: createStage(deps, art.render),
     renderArtwork: art.render,
+    clearArtwork: art.clear,
     updateState: (state) => updateState(deps, art.render, state),
   };
 }

@@ -284,7 +284,7 @@ async function refresh() {
   if (game.creating) return;
   try {
     const state = await readState();
-    if (!state) return;
+    if (!state || game.creating) return;
     if (game.state?.gameId && game.state.gameId !== state.gameId) {
       game.source?.close();
       voice.cancel();
@@ -478,7 +478,9 @@ el.retryButton.addEventListener("click", async () => {
 });
 el.restartButton.addEventListener("click", () => {
   voice.cancel();
+  sceneUi.clearArtwork();
   game.creating = true;
+  game.source?.close();
   el.welcome.hidden = false;
   el.game.hidden = true;
   el.enterButton.hidden = true;

@@ -120,3 +120,32 @@ test("reset discards a painted frame and decodes the same URL for the next story
   assert.equal(frames[1].old, placeholder);
   assert.notEqual(frames[1].next, frames[0].next);
 });
+
+// Value: protects=retry of a frame declined by its layer owner;
+// fails_when=the discarded frame suppresses a later show of the same URL;
+// why_new=the existing retry covers load failure, not a declined swap;
+// seam=none; no_claim=the browser decoder and paint are replaced by test frames.
+test("a declined frame is released and can be loaded again", async () => {
+  const discarded = [];
+  const painted = [];
+  let ready = false;
+  const { show } = decodedLayer(
+    {},
+    (_old, next) => {
+      if (!ready) return false;
+      painted.push(next.url);
+    },
+    undefined,
+    async (url) => ({
+      url,
+      remove() {
+        discarded.push(this.url);
+      },
+    }),
+  );
+  await show("depot");
+  ready = true;
+  await show("depot");
+  assert.deepEqual(painted, ["depot"]);
+  assert.deepEqual(discarded, ["depot"]);
+});

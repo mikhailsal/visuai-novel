@@ -1,33 +1,45 @@
 /* global Image, createImageBitmap, document */
 
+async function decodeImage(url, signal) {
+  const image = new Image();
+  const abort = () => image.removeAttribute("src");
+  signal.addEventListener("abort", abort, { once: true });
+  try {
+    image.src = url;
+    await image.decode();
+    return image;
+  } finally {
+    signal.removeEventListener("abort", abort);
+  }
+}
+
 async function decodeFrame(url, signal) {
   const canvas = document.createElement("canvas");
   // Static illustrations do not need an accelerated canvas backing store.
   const context = canvas.getContext("2d", { willReadFrequently: true });
-  if (!context || typeof createImageBitmap !== "function") {
-    const image = new Image();
-    const abort = () => image.removeAttribute("src");
-    signal.addEventListener("abort", abort, { once: true });
-    try {
-      image.src = url;
-      await image.decode();
-      return image;
-    } finally {
-      signal.removeEventListener("abort", abort);
-    }
-  }
+  if (!context || typeof createImageBitmap !== "function")
+    return decodeImage(url, signal);
+
   const response = await fetch(url, { signal });
   if (!response.ok) throw new Error("Illustration unavailable");
-  const bitmap = await createImageBitmap(await response.blob());
+  const blob = await response.blob();
   try {
+    const bitmap = await createImageBitmap(blob);
+    try {
+      if (signal.aborted) return;
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      context.drawImage(bitmap, 0, 0);
+      if (!context.isContextLost?.()) return canvas;
+    } finally {
+      bitmap.close();
+    }
+  } catch {
     if (signal.aborted) return;
-    canvas.width = bitmap.width;
-    canvas.height = bitmap.height;
-    context.drawImage(bitmap, 0, 0);
-    return canvas;
-  } finally {
-    bitmap.close();
+    // Some browsers can display an image that their bitmap decoder rejects.
   }
+  discardFrame(canvas);
+  return decodeImage(url, signal);
 }
 
 export function discardFrame(frame) {
@@ -57,6 +69,7 @@ export function decodedLayer(placeholder, swap, failed, decode = decodeFrame) {
     pending = decode(url, request.signal).then(
       (next) => {
         if (request.signal.aborted || swap(frame, next, framing) === false) {
+          if (controller === request) cancel();
           discardFrame(next);
           return;
         }
