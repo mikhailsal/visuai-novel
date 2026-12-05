@@ -6,14 +6,27 @@ import {
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { extname, join } from "node:path";
+import type { VoiceStream } from "../voice/index.js";
 
 export type Body = Record<string, unknown>;
 export type EventRow = { id: number; turn: number; data: unknown };
 export interface Application {
-  state(): unknown;
+  state(): object;
   events(after: number): EventRow[];
   command(name: string, input: Body): unknown;
   artDirectory(): string | undefined;
+}
+export interface VoiceRoutes {
+  state(): {
+    enabled: boolean;
+    narrator: boolean;
+    spentUsd: number;
+    budgetUsd: number;
+  };
+  render(
+    input: Body,
+    stream?: VoiceStream,
+  ): Promise<{ audio: Buffer; spentUsd: number }>;
 }
 export class HttpError extends Error {
   constructor(
@@ -162,13 +175,17 @@ async function asset(req: IncomingMessage, res: ServerResponse, path: string) {
   res.setHeader("Content-Length", file.length);
   res.end(req.method === "HEAD" ? undefined : file);
 }
-export function localServer(app: Application, src: string) {
+export function localServer(
+  app: Application,
+  src: string,
+  voice?: VoiceRoutes,
+) {
   const session = randomBytes(32).toString("hex");
 
   const server = createServer((req, res) => {
     const authority = "127.0.0.1:" + String(req.socket.localPort);
     const cookie = "vn_session_" + String(req.socket.localPort) + "=" + session;
-    const context = { req, res, app, src, authority, cookie };
+    const context = { req, res, app, src, authority, cookie, voice };
     void route(context).catch((error: unknown) => {
       if (res.headersSent) {
         res.end();
@@ -194,6 +211,7 @@ interface RequestContext {
   src: string;
   authority: string;
   cookie: string;
+  voice: VoiceRoutes | undefined;
 }
 async function route({
   req,
@@ -202,6 +220,7 @@ async function route({
   src,
   authority,
   cookie,
+  voice,
 }: RequestContext) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "no-referrer");
@@ -244,7 +263,8 @@ async function route({
     throw new HttpError(403, "Откройте страницу игры заново.");
   if (method === "GET") {
     if (path === "/api/state") {
-      json(res, 200, app.state());
+      const state = app.state();
+      json(res, 200, voice ? { ...state, voice: voice.state() } : state);
       return;
     }
     if (path === "/api/events") {
@@ -255,6 +275,8 @@ async function route({
     if (dir && /^\/art\/[a-f0-9]{64}\.webp$/u.test(path))
       return asset(req, res, join(dir, path.slice(5)));
   }
+  if (method === "POST" && path === "/api/voice")
+    return voiceResponse(req, res, voice);
   if (
     method === "POST" &&
     /^\/api\/(start|action|cursor|portrait-retry|retry|timing)$/u.test(path)
@@ -270,4 +292,61 @@ async function route({
     method === "GET" ? 404 : 405,
     "Запрос не поддерживается.",
   );
+}
+
+async function voiceResponse(
+  req: IncomingMessage,
+  res: ServerResponse,
+  voice?: VoiceRoutes,
+) {
+  if (!voice) throw new HttpError(403, "Озвучка выключена на сервере.");
+  const input = await readBody(req, 1024);
+  const disconnected = () => res.destroyed;
+  if (disconnected()) return;
+  const stream = req.headers.accept
+    ?.toLowerCase()
+    .split(",")
+    .some((entry) => entry.trim().split(";")[0] === "audio/l16")
+    ? voiceStream(res)
+    : undefined;
+  let output;
+  try {
+    output = await voice.render(input, stream);
+  } catch (error) {
+    // A transport error tells the reader to discard an unfinished clip.
+    if (!res.headersSent) throw error;
+    res.destroy();
+    return;
+  }
+  if (disconnected()) return;
+  if (res.headersSent) {
+    res.end();
+    return;
+  }
+  const { audio, spentUsd } = output;
+  res.writeHead(200, {
+    "Content-Type": "audio/wav",
+    "Content-Length": audio.length,
+    "X-Voice-Spent-Usd": String(spentUsd),
+  });
+  res.end(audio);
+}
+
+function voiceStream(res: ServerResponse): VoiceStream {
+  const abort = new AbortController();
+  res.once("close", () => {
+    abort.abort();
+  });
+  return {
+    signal: abort.signal,
+    write(pcm) {
+      if (res.destroyed || res.writableEnded) return;
+      if (!res.headersSent)
+        res.writeHead(200, {
+          "Content-Type": "audio/l16; rate=24000; channels=1",
+          "X-Accel-Buffering": "no",
+        });
+      res.write(pcm);
+    },
+  };
 }

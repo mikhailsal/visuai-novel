@@ -1,7 +1,17 @@
+export type SpeechTag =
+  "breath" | "sigh" | "gasp" | "chuckle" | "short pause" | "long pause";
+
+/** Optional delivery notes for a line; they do not alter the displayed text. */
+export type SpeechDirection = {
+  style?: string;
+  cues?: { before: string; tag: SpeechTag }[];
+};
+
 export type Line = {
   speaker: string;
   expression: string | null;
   text: string;
+  speech?: SpeechDirection;
   /** The characters physically visible on this individual dialogue card. */
   cast?: string[];
 };

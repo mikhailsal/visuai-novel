@@ -2,6 +2,9 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { localServer } from "./http.js";
 import { Runtime } from "./runtime.js";
+import { voiceRoutes } from "./voice.js";
+import { VoiceService, voiceSettings } from "../voice/index.js";
+import { vertexVoice } from "../voice/vertex.js";
 
 const port = Number(process.env.PORT ?? 3000);
 if (!Number.isInteger(port) || port < 0 || port > 65535)
@@ -14,8 +17,22 @@ const root = resolve(
       "visuai-novel",
     ),
 );
-const runtime = new Runtime({ src, root, art: process.env.VN_ART !== "off" });
-const server = localServer(runtime, src);
+const settings = voiceSettings();
+const runtime = new Runtime({
+  src,
+  root,
+  art: process.env.VN_ART !== "off",
+  speech: Boolean(settings),
+});
+const voiceAbort = new AbortController();
+const voice =
+  settings &&
+  new VoiceService(
+    root,
+    settings,
+    vertexVoice(settings.project, voiceAbort.signal),
+  );
+const server = localServer(runtime, src, voice && voiceRoutes(voice, runtime));
 server.once("error", (error) => {
   console.error(error.message);
   void stop();
@@ -35,6 +52,8 @@ async function stop() {
   stopping = true;
   server.close();
   server.closeAllConnections();
+  voiceAbort.abort();
+  await voice?.waitForIdle();
   await runtime.stop();
 }
 process.once("SIGTERM", () => {

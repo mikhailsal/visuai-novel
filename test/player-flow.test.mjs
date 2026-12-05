@@ -21,15 +21,86 @@ test("art progress HUD is absent from the player page", async () => {
   assert.doesNotMatch(page, /art-progress/);
 });
 
-test("the first music-control click does not trigger the global auto-unmute", async () => {
+test("settings clicks do not trigger the global auto-unmute", async () => {
   const { shouldAutoEnableMusic } =
     await import("../src/page/player-controls.js");
-  const musicControl = { closest: () => true };
+  const settings = {
+    closest: (selector) => selector.includes("#settings"),
+  };
+  const gear = { closest: (selector) => selector.includes("#menu-button") };
   const story = { closest: () => null };
   const state = { gate: false, gameVisible: true, muted: true };
-  assert.equal(shouldAutoEnableMusic(musicControl, state), false);
+  assert.equal(shouldAutoEnableMusic(settings, state), false);
+  assert.equal(shouldAutoEnableMusic(gear, state), false);
   assert.equal(shouldAutoEnableMusic(story, state), true);
   assert.equal(shouldAutoEnableMusic(story, { ...state, muted: false }), false);
+});
+
+test("music and voice switches are in settings and show their state", async () => {
+  const page = await readFile(
+    new URL("../src/page/index.html", import.meta.url),
+    "utf8",
+  );
+  const { budgetText } = await import("../src/page/voice-player.js");
+  const hud = page.match(/<header class="hud">[\s\S]*?<\/header>/)?.[0];
+  const settings = page.match(/<aside class="settings"[\s\S]*?<\/aside>/)?.[0];
+  assert.match(hud, /id="menu-button"[\s\S]*aria-label="Настройки"[\s\S]*⚙/);
+  assert.doesNotMatch(
+    hud,
+    /music-switch|voice-switch|sound-button|voice-button/,
+  );
+  assert.match(settings, /id="music-switch"\s+type="checkbox"\s+role="switch"/);
+  assert.match(settings, /id="voice-switch"\s+type="checkbox"\s+role="switch"/);
+  assert.match(settings, /Выкл[\s\S]*Вкл/);
+  assert.match(settings, /id="voice-status"[\s\S]*role="status"/);
+  assert.equal(
+    budgetText({ enabled: true, spentUsd: 0.013, budgetUsd: 2 }),
+    "Озвучка: $0.01 из $2.00",
+  );
+  assert.equal(
+    budgetText({ enabled: false }),
+    "Озвучка недоступна для этой истории.",
+  );
+});
+
+test("PCM chunk joins retain an odd trailing byte for the next network read", async () => {
+  const { joinPcm } = await import("../src/page/voice-player.js");
+  const first = joinPcm(new Uint8Array(), new Uint8Array([1, 2, 3]));
+  assert.deepEqual([...first.bytes], [1, 2]);
+  assert.deepEqual([...first.carry], [3]);
+  const second = joinPcm(first.carry, new Uint8Array([4, 5]));
+  assert.deepEqual([...second.bytes], [3, 4]);
+  assert.deepEqual([...second.carry], [5]);
+});
+
+test("voice schedules cached WAV natively and PCM chunks consecutively", async () => {
+  const { VoicePlayer, scheduledAt } =
+    await import("../src/page/voice-player.js");
+  const starts = [];
+  const context = {
+    createBuffer: () => ({ copyToChannel() {} }),
+    createBufferSource: () => ({
+      connect() {},
+      disconnect() {},
+      start(time) {
+        starts.push(time);
+      },
+    }),
+    currentTime: 4,
+    destination: {},
+    state: "running",
+  };
+  const player = new VoicePlayer({ voiceSwitch: {}, voiceStatus: {} });
+  player.context = context;
+  player.version = 2;
+  const cached = { key: "wav", buffer: {} };
+  player.entries.set(cached.key, cached);
+  player.play(cached, 2);
+  const entry = { nextTime: 0, frames: 48, key: "pcm" };
+  player.schedule(entry, new Float32Array(48));
+  assert.deepEqual(starts, [4.025, 4.025]);
+  assert.ok(Math.abs(entry.nextTime - 4.027) < 0.000001);
+  assert.equal(scheduledAt(8, 7), 8.025);
 });
 
 test("a preparation retry identifies its current game without changing fresh starts", async () => {
@@ -62,7 +133,8 @@ test("reader shortcuts preserve controls and follow the visible stage", async ()
     settingsVisible: false,
   };
   const page = { closest: () => null };
-  const button = { closest: () => true };
+  const button = { closest: (selector) => selector !== "#menu-button" };
+  const gear = { closest: () => true };
   assert.equal(
     readerKeyAction({ key: " ", repeat: false, target: button }, state),
     null,
@@ -71,6 +143,29 @@ test("reader shortcuts preserve controls and follow the visible stage", async ()
     readerKeyAction({ key: " ", repeat: false, target: page }, state),
     "advance",
   );
+  const settings = {
+    ...state,
+    settingsVisible: true,
+    actionsUnlocked: true,
+    choices: [{ label: "One" }],
+  };
+  assert.equal(
+    readerKeyAction({ key: " ", repeat: false, target: page }, settings),
+    "advance",
+  );
+  assert.equal(
+    readerKeyAction({ key: " ", repeat: false, target: button }, settings),
+    null,
+  );
+  assert.equal(
+    readerKeyAction({ key: " ", repeat: false, target: gear }, settings),
+    "advance",
+  );
+  assert.equal(
+    readerKeyAction({ key: " ", repeat: false, target: gear }, state),
+    null,
+  );
+  assert.equal(readerKeyAction({ key: "1", target: page }, settings), null);
   assert.equal(
     readerKeyAction(
       { key: " ", repeat: false, target: { closest: () => true } },

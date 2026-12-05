@@ -1,9 +1,11 @@
 /* global document, window */
 import { MusicPlayer } from "/music/browser-player.js";
+import { bindMusicControls } from "/page/audio-controls.js";
 import { api, readState } from "/page/api.js";
 import { createSceneUi, elements, worldNotes } from "/page/scene-ui.js";
 import { SceneWait } from "/page/scene-wait.js";
-import { musicControls, shouldAutoEnableMusic } from "/page/player-controls.js";
+import { musicControls } from "/page/player-controls.js";
+import { VoicePlayer } from "/page/voice-player.js";
 import {
   actionStorage,
   forgetAction,
@@ -38,6 +40,7 @@ const game = {
   turn: 0,
 };
 const music = new MusicPlayer();
+const voice = new VoicePlayer(el);
 const waitStatus = new SceneWait(el);
 const { saveCursor, timing } = replayPlayer.readingProgress(game, api);
 
@@ -128,6 +131,8 @@ function advance() {
     document.activeElement !== el.notes &&
     el.outcome.hidden
   ) {
+    voice.unlock();
+    voice.stop();
     const lastReaction =
       game.current?.data.kind === "reaction" &&
       !game.lines.some((line) => line.data.kind === "reaction");
@@ -153,6 +158,8 @@ function sendText(text) {
     return submit({ text });
 }
 async function submit(input) {
+  voice.unlock();
+  voice.cancel();
   clearProblem();
   showPlayerQuote(input.text, game.turn + 1);
   el.choiceList.replaceChildren();
@@ -244,6 +251,7 @@ function accept(event) {
   if (data.kind === "line" || data.kind === "reaction") {
     game.lines.push({ data, turn: event.turn, id });
     if (!game.current || game.awaitingContent) progress();
+    else voice.prefetch(game.lines[0], game.state?.gameId);
     return;
   }
   if (data.kind === "choices") {
@@ -279,6 +287,7 @@ async function refresh() {
     if (!state) return;
     if (game.state?.gameId && game.state.gameId !== state.gameId) {
       game.source?.close();
+      voice.cancel();
       game.events = new Set();
       game.eventRows = new Map();
       game.current = null;
@@ -326,7 +335,7 @@ async function refresh() {
         events.find((e) => e.data.kind === "player")?.data.text,
         state.turn,
       );
-      replayPlayer.restoreScene(game, state, sceneUi, accept);
+      restoreScene();
       revealActionsAtFinalLine();
       replayPlayer.connect(game, accept, problem, waitStatus);
     } else {
@@ -347,21 +356,17 @@ const sceneUi = createSceneUi({
   saveCursor,
   status,
   timing,
+  voice,
   waitStatus,
 });
 const { outcome, stage, showLine, updateState } = sceneUi;
-function toggleMusic() {
-  game.muted = !game.muted;
-  if (game.muted) music.disable();
-  else
-    void music.enable().catch(() => {
-      game.muted = true;
-    });
-  const label = game.muted ? "Включить музыку" : "Выключить музыку";
-  el.soundButton.setAttribute("aria-pressed", String(!game.muted));
-  el.soundButton.setAttribute("aria-label", label);
-  el.muteButton.textContent = label;
+function restoreScene(restoring = true) {
+  voice.cancel();
+  game.restoring = restoring;
+  replayPlayer.restoreScene(game, game.state, sceneUi, accept);
+  game.restoring = false;
 }
+const { enable: enableMusic } = bindMusicControls({ el, game, music });
 el.enterButton.addEventListener("click", () => {
   if (!game.gate) return;
   game.gate = false;
@@ -369,9 +374,10 @@ el.enterButton.addEventListener("click", () => {
   el.startForm.hidden = false;
   el.welcome.hidden = true;
   el.game.hidden = false;
-  if (game.muted) toggleMusic();
+  if (game.muted) enableMusic();
+  voice.unlock();
   game.restoredGameId = game.state.gameId;
-  replayPlayer.restoreScene(game, game.state, sceneUi, accept);
+  restoreScene(false);
   revealActionsAtFinalLine();
   replayPlayer.connect(game, accept, problem, waitStatus);
 });
@@ -424,7 +430,7 @@ document.addEventListener("keydown", (event) => {
   if (action === "close-settings") {
     el.settings.hidden = true;
     el.menuButton.setAttribute("aria-expanded", "false");
-    el.menuButton.focus();
+    el.storyPanel.focus({ preventScroll: true });
     return;
   }
   if (action === "advance") {
@@ -434,14 +440,12 @@ document.addEventListener("keydown", (event) => {
   if (Number.isInteger(action)) el.choiceList.children[action]?.click();
 });
 el.menuButton.addEventListener("click", () => {
-  el.settings.hidden = !el.settings.hidden;
-  el.menuButton.setAttribute("aria-expanded", String(!el.settings.hidden));
+  const opening = el.settings.hidden;
+  el.settings.hidden = !opening;
+  el.menuButton.setAttribute("aria-expanded", String(opening));
+  (opening ? el.menuButton : el.storyPanel).focus({ preventScroll: true });
 });
-el.soundButton.addEventListener("click", toggleMusic);
-el.muteButton.addEventListener("click", toggleMusic);
-el.soundVolume.addEventListener("input", () =>
-  music.setVolume(Number(el.soundVolume.value)),
-);
+el.voiceSwitch.addEventListener("change", () => voice.toggle());
 el.retryButton.addEventListener("click", async () => {
   const action =
     game.pendingAction ??
@@ -473,6 +477,7 @@ el.retryButton.addEventListener("click", async () => {
   }
 });
 el.restartButton.addEventListener("click", () => {
+  voice.cancel();
   game.creating = true;
   el.welcome.hidden = false;
   el.game.hidden = true;
@@ -485,14 +490,5 @@ el.restartButton.addEventListener("click", () => {
   status("Можно начать новую историю.");
   el.notes.focus();
 });
-document.addEventListener(
-  "pointerdown",
-  (event) =>
-    shouldAutoEnableMusic(event.target, {
-      ...game,
-      gameVisible: !el.game.hidden,
-    }) && toggleMusic(),
-  { once: true },
-);
 refresh();
 window.setInterval(refresh, 3_000);

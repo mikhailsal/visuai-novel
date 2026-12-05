@@ -14,6 +14,8 @@ export type {
   PlaceContext,
   SessionRef,
   SessionSnapshot,
+  SpeechDirection,
+  SpeechTag,
   StageEvent,
   Staging,
   StoryContext,

@@ -60,29 +60,34 @@
             <div class="hud-right">
               <p id="turn-label">Ход 1</p>
               <button
-                class="music-button"
-                id="sound-button"
-                type="button"
-                aria-pressed="false"
-                aria-label="Включить музыку"
-              >
-                ♫
-              </button>
-              <button
                 class="menu-button"
                 id="menu-button"
                 type="button"
+                aria-label="Настройки"
                 aria-expanded="false"
                 aria-controls="settings"
               >
-                ☰ <span class="sr-only">Настройки</span>
+                <span aria-hidden="true">⚙&#xfe0e;</span>
               </button>
             </div>
           </header>
-          <aside class="settings" id="settings" hidden>
-            <p id="promise-count">Обещания: 0</p>
-            <p>Музыка адаптируется к настроению сцены.</p>
-            <label for="sound-volume">Громкость</label>
+          <aside class="settings" id="settings" aria-label="Настройки" hidden>
+            <label class="audio-switch">
+              <span>Музыка и эффекты</span>
+              <input
+                class="sr-only"
+                id="music-switch"
+                type="checkbox"
+                role="switch"
+              />
+              <span class="audio-switch-state" aria-hidden="true">
+                <span class="switch-off">Выкл</span
+                ><span class="switch-on">Вкл</span>
+              </span>
+            </label>
+            <label class="volume-label" for="sound-volume"
+              >Громкость музыки и эффектов</label
+            >
             <input
               id="sound-volume"
               type="range"
@@ -91,7 +96,24 @@
               step="0.05"
               value="0.34"
             />
-            <button id="mute-button" type="button">Включить музыку</button>
+            <label class="audio-switch">
+              <span>Озвучка</span>
+              <input
+                class="sr-only"
+                id="voice-switch"
+                type="checkbox"
+                role="switch"
+                aria-describedby="voice-status"
+                disabled
+              />
+              <span class="audio-switch-state" aria-hidden="true">
+                <span class="switch-off">Выкл</span
+                ><span class="switch-on">Вкл</span>
+              </span>
+            </label>
+            <p id="voice-status" class="voice-status" role="status"></p>
+            <hr />
+            <p id="promise-count">Обещания: 0</p>
           </aside>
           <div class="cast" id="cast"></div>
           <div

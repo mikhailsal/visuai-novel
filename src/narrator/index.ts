@@ -18,7 +18,11 @@ import {
   type WriterSession,
 } from "../writers/index.js";
 
-export type NarratorOptions = { writer?: Writer; system?: string };
+export type NarratorOptions = {
+  writer?: Writer;
+  system?: string;
+  speech?: boolean;
+};
 
 class SessionResumeError extends Error {
   constructor(cause: unknown) {
@@ -30,12 +34,15 @@ class SessionResumeError extends Error {
 export class Narrator implements Staging {
   readonly #writer: Writer;
   readonly #system: string;
+  readonly #speech: boolean;
   readonly #sessions = new Map<string, WriterSession>();
   readonly #partial = new Map<string, StageEvent[]>();
 
   constructor(options: NarratorOptions = {}) {
     this.#writer = options.writer ?? createWriter();
-    this.#system = options.system ?? NARRATOR_RULES;
+    const system = options.system ?? NARRATOR_RULES;
+    this.#speech = options.speech ?? false;
+    this.#system = this.#speech ? `${system}${SPEECH_DIRECTION_RULES}` : system;
   }
 
   get reuseConversation(): boolean {
@@ -61,8 +68,10 @@ export class Narrator implements Staging {
     try {
       for await (const event of parseTurnStream(
         session.send(
-          context.chat?.user ??
-            turnPrompt(context, input, resuming, this.reuseConversation),
+          this.#withSpeech(
+            context.chat?.user ??
+              turnPrompt(context, input, resuming, this.reuseConversation),
+          ),
         ),
         protocolWorld(context.world),
         context.turnNumber === context.totalTurns,
@@ -149,13 +158,15 @@ export class Narrator implements Staging {
     let pending: StageEvent[] = [];
     for await (const event of parseTurnStream(
       session.send(
-        repairPrompt(
-          context,
-          problem,
-          existing,
-          context.turnNumber === context.totalTurns,
-          includeFoundation,
-          this.reuseConversation,
+        this.#withSpeech(
+          repairPrompt(
+            context,
+            problem,
+            existing,
+            context.turnNumber === context.totalTurns,
+            includeFoundation,
+            this.reuseConversation,
+          ),
         ),
       ),
       protocolWorld(context.world),
@@ -188,6 +199,10 @@ export class Narrator implements Staging {
       }
       if (!existing.includes(event)) yield event;
     }
+  }
+
+  #withSpeech(prompt: string) {
+    return this.#speech ? prompt + SPEECH_OUTPUT_RULE : prompt;
   }
 
   async #session(context: TurnContext, retain = false): Promise<WriterSession> {
@@ -421,6 +436,14 @@ const CARD_CAST_RULES =
 
 const API_HISTORY_RULE =
   "\nТеги <played_scene> отмечают архив сыгранных сцен, где записаны только сохранившиеся события. Новый ответ пиши без тегов: текущая сцена JSONL со своими вариантами и реакциями, затем memory.";
+
+const SPEECH_DIRECTION_RULES = `
+Если персонаж шепчет, кричит, смеётся, вздыхает или говорит с заметной эмоцией, добавь речевые указания в speech той же карточки. Сам text оставляй простым отображаемым текстом, без ремарок, разметки и тегов.
+Пример карточки с шёпотом и паузой: {"kind":"line","speaker":"Вера","expression":null,"text":"Постой. Ты это слышал?","speech":{"style":"whispered, tense","cues":[{"before":"Ты это слышал?","tag":"short pause"}]}}
+style задаёт подачу всей реплики. Используй краткое указание по-английски до 120 символов. Для нейтральных реплик speech можно опустить. cues необязательны. Для заметной паузы или звука используй не больше одного тега из списка breath, sigh, gasp, chuckle, short pause, long pause. before — непустая точная подстрока text, встречающаяся в нём ровно один раз. Те же правила действуют для каждой реплики choice.reaction.`;
+
+const SPEECH_OUTPUT_RULE =
+  '\nВ каждой новой line и каждой реплике reaction добавь поле speech. Для нейтральной реплики используй speech: null. Для шёпота, крика, заметной эмоции или вокального звука используй объект, например "speech":{"style":"whispered, tense"}. Если рассказчик описал, как герой сейчас произносит свою реплику, перенеси эту подачу в speech реплики героя.';
 
 const NARRATOR_RULES = `Ты рассказчик визуальной новеллы. Ты пишешь по-русски, живо и конкретно, без пересказа и без морали.
 Игрок это герой, к которому ты обращаешься на «ты». Его самого на экране нет.
