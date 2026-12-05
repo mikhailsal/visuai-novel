@@ -16,7 +16,7 @@ if [ -e "$target_hook" ] || [ -L "$target_hook" ]; then
   exit 1
 fi
 if git config --get core.hooksPath >/dev/null; then
-  echo "A custom core.hooksPath is active. Add npm run check to its pre-push hook." >&2
+  echo "A custom core.hooksPath is active. Chain .githooks/pre-push from its pre-push hook." >&2
   exit 1
 fi
 

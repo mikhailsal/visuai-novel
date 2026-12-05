@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-# A pre-push hook also works when the Python environment is not activated.
+# Use the development environment if it is available.
 if [ -d .venv/bin ]; then
   PATH="$PWD/.venv/bin:$PATH"
   export PATH

@@ -1,4 +1,15 @@
 #!/bin/sh
 set -eu
 cd "$(git rev-parse --show-toplevel)"
-exec npm run check
+
+while read -r _local_ref local_oid _remote_ref remote_oid; do
+  local_commit=$(git rev-parse --verify --quiet "$local_oid^{commit}") || continue
+
+  # New refs and unfetched remote tips have no local destination commit.
+  if ! base=$(git rev-parse --verify --quiet "$remote_oid^{commit}"); then
+    base=$(git merge-base "refs/remotes/$1/main" "$local_commit" 2>/dev/null) ||
+      base=$(git hash-object -t tree --stdin </dev/null)
+  fi
+
+  git diff --no-ext-diff --check "$base" "$local_commit" --
+done
