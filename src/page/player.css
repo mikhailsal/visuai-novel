@@ -365,7 +365,6 @@ textarea::placeholder {
   margin-right: 0.35rem;
   border-radius: 50%;
   background: #e9bd60;
-  animation: pulse 1s infinite alternate;
 }
 @keyframes pulse {
   to {
