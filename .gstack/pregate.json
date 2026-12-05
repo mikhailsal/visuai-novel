@@ -1,0 +1,17 @@
+{
+  "run_profiles": {
+    "quality": {
+      "workflow": "check.yml",
+      "events": ["push"],
+      "jobs": ["check"],
+      "artifact": "checked-tree",
+      "os": "Linux"
+    }
+  },
+  "ship_lanes_from": {
+    "npm run check": {
+      "profiles": ["quality"],
+      "jobs": ["check"]
+    }
+  }
+}
