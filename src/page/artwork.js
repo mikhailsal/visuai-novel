@@ -1,4 +1,5 @@
 /* global Image, document, matchMedia */
+import { decodedLayer, discardFrame, dissolve } from "./art-layer.js";
 
 const times = {
   dawn: "Рассвет",
@@ -25,57 +26,6 @@ export function sceneBackground(
       id.startsWith(`${background}@`),
     )?.[1]
   );
-}
-
-// Decode off-screen. A later stage can supersede this request while it loads.
-export function decodedLayer(image, swap, failed) {
-  let pending,
-    wanted,
-    shown,
-    request = 0;
-  return (url, framing) => {
-    if (url === wanted) return pending;
-    wanted = url;
-    const version = ++request;
-    pending = undefined;
-    if (!url || shown === url) return;
-    const next = new Image();
-    next.src = url;
-    pending = next.decode().then(
-      () => {
-        if (version !== request) return;
-        swap(image, next, framing);
-        image = next;
-        shown = url;
-      },
-      () => {
-        if (version === request) {
-          wanted = undefined;
-          failed?.();
-        }
-      },
-    );
-    return pending;
-  };
-}
-
-function dissolve(previous, next) {
-  next.className = previous.className;
-  next.alt = previous.alt;
-  if (previous.id) {
-    next.id = previous.id;
-    previous.removeAttribute("id");
-  }
-  previous.parentElement.querySelector(".outgoing")?.remove();
-  if (!previous.hasAttribute("src")) {
-    previous.replaceWith(next);
-    return;
-  }
-  previous.before(next);
-  previous.classList.add("outgoing");
-  previous.addEventListener("animationend", () => previous.remove(), {
-    once: true,
-  });
 }
 
 const portraitMessages = {
@@ -134,10 +84,10 @@ function makePortrait(name, requestRetry, isVisible = () => true) {
     retry.hidden = !unavailable || !retryable;
     retry.disabled = false;
   };
-  const load = decodedLayer(
+  const layer = decodedLayer(
     image,
     (old, next, framing) => {
-      if (!isVisible()) return;
+      if (!isVisible()) return false;
       painted = true;
       placeholder.hidden = true;
       next.dataset.framing = framing || "legacy-full-body";
@@ -149,9 +99,14 @@ function makePortrait(name, requestRetry, isVisible = () => true) {
   );
   const show = (url, framing, status) => {
     if (isVisible()) describe(status);
-    return load(url, framing);
+    return layer.show(url, framing);
   };
-  return { slot, show, pose: "neutral" };
+  return { slot, show, cancel: layer.cancel, pose: "neutral" };
+}
+
+function discardPortrait(slot) {
+  slot.remove();
+  slot.querySelectorAll(".hero").forEach(discardFrame);
 }
 
 function arrangeCast(container, cast, names, createPortrait = makePortrait) {
@@ -159,35 +114,36 @@ function arrangeCast(container, cast, names, createPortrait = makePortrait) {
     container.offsetWidth > 0 &&
     !matchMedia("(prefers-reduced-motion: reduce)").matches;
   const bounds = new Map();
-  for (const [name, { slot }] of cast) {
+  for (const [name, { slot, cancel }] of cast) {
     const rect = animate && slot.getBoundingClientRect();
     if (names.includes(name)) {
       if (rect) bounds.set(name, rect);
       continue;
     }
+    cancel();
     cast.delete(name);
     slot.querySelector(".portrait-status").hidden = true;
     if (!rect) {
-      slot.remove();
+      discardPortrait(slot);
       continue;
     }
     // Take the departing figure out of the cast layout before moving its neighbours.
     slot.classList.add("departing");
+    slot.setAttribute("aria-hidden", "true");
     slot.style.left = rect.left - container.getBoundingClientRect().left + "px";
     slot.style.width = rect.width + "px";
     container.after(slot);
-    slot
-      .animate([{ opacity: 1 }, { opacity: 0 }], {
-        duration: 240,
-        fill: "forwards",
-      })
-      .finished.then(() => slot.remove());
+    const fade = slot.animate([{ opacity: 1 }, { opacity: 0 }], {
+      duration: 240,
+      fill: "forwards",
+    });
+    fade.onfinish = fade.oncancel = () => discardPortrait(slot);
   }
   names.forEach((name, index) => {
     for (const departing of container.parentElement?.querySelectorAll(
       ".portrait.departing",
     ) || [])
-      if (departing.dataset.castName === name) departing.remove();
+      if (departing.dataset.castName === name) discardPortrait(departing);
     if (!cast.has(name)) cast.set(name, createPortrait(name));
     const { slot } = cast.get(name);
     if (container.children[index] !== slot)
@@ -206,11 +162,14 @@ function arrangeCast(container, cast, names, createPortrait = makePortrait) {
 }
 
 function clearCast(container, cast) {
+  for (const { slot, cancel } of cast.values()) {
+    cancel();
+    discardPortrait(slot);
+  }
   cast.clear();
-  container.replaceChildren();
   container.parentElement
     ?.querySelectorAll(".portrait.departing")
-    .forEach((portrait) => portrait.remove());
+    .forEach(discardPortrait);
 }
 
 export function createArtwork({ el, game, requestPortraitRetry }) {
@@ -235,8 +194,16 @@ export function createArtwork({ el, game, requestPortraitRetry }) {
       }),
     );
   };
-  let previousStage;
+  let previousStage, gameId;
+  const clear = () => {
+    backdrop.reset();
+    clearCast(el.cast, cast);
+    previousStage = undefined;
+  };
   const render = () => {
+    const nextGame = game.state?.gameId;
+    if (gameId !== undefined && nextGame !== gameId) clear();
+    gameId = nextGame;
     const stage =
       game.stage ||
       (game.gate &&
@@ -251,7 +218,7 @@ export function createArtwork({ el, game, requestPortraitRetry }) {
       .filter(Boolean)
       .join(". ");
     const previous = game.state?.previousStage?.data;
-    const background = backdrop(
+    const background = backdrop.show(
       sceneBackground(art, stage) ||
         (previous && sceneBackground(art, previous)),
     );
@@ -280,5 +247,5 @@ export function createArtwork({ el, game, requestPortraitRetry }) {
     previousStage = stage;
     return Promise.all([background, expression()]);
   };
-  return { render };
+  return { render, clear };
 }

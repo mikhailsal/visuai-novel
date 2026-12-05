@@ -30,8 +30,8 @@ body:has(.game:not([hidden])) {
   height: 100%;
   object-fit: cover;
 }
-.backdrop:not([src]),
-.hero:not([src]) {
+.backdrop:not(.painted),
+.hero:not(.painted) {
   visibility: hidden;
 }
 .backdrop.outgoing {

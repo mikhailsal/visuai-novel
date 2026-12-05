@@ -45,6 +45,7 @@ const waitStatus = new SceneWait(el);
 const { saveCursor, timing } = replayPlayer.readingProgress(game, api);
 
 const actionStore = actionStorage();
+let restartGeneration = 0;
 const idOf = (event) => Number(event.id) || 0;
 function enabled(value) {
   el.answerButton.disabled = !value;
@@ -282,9 +283,10 @@ function accept(event) {
 }
 async function refresh() {
   if (game.creating) return;
+  const generation = restartGeneration;
   try {
     const state = await readState();
-    if (!state) return;
+    if (!state || generation !== restartGeneration) return;
     if (game.state?.gameId && game.state.gameId !== state.gameId) {
       game.source?.close();
       voice.cancel();
@@ -342,6 +344,7 @@ async function refresh() {
       events.forEach((event) => accept(event));
     }
   } catch (cause) {
+    if (generation !== restartGeneration) return;
     if (game.awaitingContent) waitStatus.connectionLost();
     status(`Нет связи: ${cause.message}`, true);
   }
@@ -478,7 +481,10 @@ el.retryButton.addEventListener("click", async () => {
 });
 el.restartButton.addEventListener("click", () => {
   voice.cancel();
+  sceneUi.clearArtwork();
+  restartGeneration += 1;
   game.creating = true;
+  game.source?.close();
   el.welcome.hidden = false;
   el.game.hidden = true;
   el.enterButton.hidden = true;
