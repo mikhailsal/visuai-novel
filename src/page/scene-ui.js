@@ -14,8 +14,13 @@ export function createSceneUi(deps) {
   };
 }
 
-function updateState({ el, game, problem, status, waitStatus }, render, state) {
+function updateState(
+  { el, game, problem, status, voice, waitStatus },
+  render,
+  state,
+) {
   game.state = state;
+  voice?.update(state);
   document.title = `${state.title || "Визуальная новелла"} — визуальная новелла`;
   el.gameTitle.textContent = state.title || "Ночная смена";
   if (state.phase === "idle")
@@ -106,7 +111,7 @@ function createStage({ el, enabled, game, music }, render) {
 }
 
 function createLineReader(
-  { el, game, saveCursor, timing, waitStatus },
+  { el, game, saveCursor, timing, voice, waitStatus },
   render,
 ) {
   return (line) => {
@@ -118,6 +123,8 @@ function createLineReader(
     else waitStatus.stop();
     game.awaitingContent = false;
     game.current = line;
+    voice?.display(line, game.state?.gameId, game.restoring);
+    voice?.prefetch(game.lines[0], game.state?.gameId);
     revealCardCast(game, line.data);
     el.speaker.textContent = line.data.speaker || "Рассказчик";
     el.line.textContent = line.data.text;
@@ -139,9 +146,18 @@ function createLineReader(
   };
 }
 
-function createOutcome({ el, enabled, game, music, saveCursor, waitStatus }) {
+function createOutcome({
+  el,
+  enabled,
+  game,
+  music,
+  saveCursor,
+  voice,
+  waitStatus,
+}) {
   return (playSound = false) => {
     waitStatus.stop();
+    voice?.cancel();
     game.awaitingContent = false;
     el.outcomeText.textContent = game.outcome;
     el.outcome.hidden = false;
@@ -187,7 +203,7 @@ export function elements() {
     "line",
     "location",
     "menu-button",
-    "mute-button",
+    "music-switch",
     "notes",
     "custom-world",
     "outcome",
@@ -198,7 +214,6 @@ export function elements() {
     "restart-button",
     "retry-button",
     "settings",
-    "sound-button",
     "sound-volume",
     "speaker",
     "start-button",
@@ -207,6 +222,8 @@ export function elements() {
     "turn-label",
     "waiting",
     "waiting-text",
+    "voice-switch",
+    "voice-status",
     "wait-announcement",
     "welcome",
     "welcome-copy",

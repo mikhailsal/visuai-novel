@@ -5,7 +5,7 @@ export function shouldAutoEnableMusic(target, { gate, gameVisible, muted }) {
     muted &&
     !gate &&
     gameVisible &&
-    !target.closest?.("#sound-button, #mute-button")
+    !target.closest?.("#menu-button, #settings")
   );
 }
 

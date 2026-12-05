@@ -4,8 +4,19 @@ import type {
   Line,
   MemoryPromiseNote,
   MemoryEvent,
+  SpeechDirection,
+  SpeechTag,
   StageEvent,
 } from "../staging/index.js";
+
+const speechTags: ReadonlySet<SpeechTag> = new Set([
+  "breath",
+  "sigh",
+  "gasp",
+  "chuckle",
+  "short pause",
+  "long pause",
+]);
 
 export type ProtocolWorld = {
   heroes: ReadonlyMap<string, readonly string[]>;
@@ -253,17 +264,77 @@ function parseLine(
   const speaker = string(source.speaker, "line.speaker");
   const expressions = world.heroes.get(speaker);
   const expression = nullableString(source.expression, "line.expression");
+  const text = string(source.text, "line.text");
   return {
     speaker,
     expression:
       speaker === "Рассказчик" || expressions?.includes(expression ?? "")
         ? expression
         : "neutral",
-    text: string(source.text, "line.text"),
+    text,
     ...(source.cast !== undefined && {
       cast: [...new Set(strings(source.cast, "line.cast"))],
     }),
+    ...readSpeech(source.speech, text),
   };
+}
+
+/** Invalid optional speech notes never make an otherwise playable card invalid. */
+export function readSpeech(
+  value: unknown,
+  text: string,
+): { speech?: SpeechDirection } {
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    return {};
+  const source = value as Record<string, unknown>;
+  const style = validSpeechStyle(source.style);
+  const cue = validSpeechCue(source.cues, text);
+  const direction: SpeechDirection = {
+    ...(style === undefined ? {} : { style }),
+    ...(cue === undefined ? {} : { cues: [cue] }),
+  };
+  return Object.keys(direction).length ? { speech: direction } : {};
+}
+
+function validSpeechStyle(value: unknown): string | undefined {
+  if (
+    typeof value !== "string" ||
+    value.trim() === "" ||
+    value.length > 120 ||
+    /[<>\r\n]/u.test(value)
+  )
+    return undefined;
+  return value;
+}
+
+function validSpeechCue(
+  value: unknown,
+  text: string,
+): { before: string; tag: SpeechTag } | undefined {
+  if (!Array.isArray(value) || value.length !== 1) return undefined;
+  const [cue] = value as unknown[];
+  if (typeof cue !== "object" || cue === null || Array.isArray(cue))
+    return undefined;
+  const { before, tag } = cue as Record<string, unknown>;
+  if (
+    typeof before !== "string" ||
+    before === "" ||
+    typeof tag !== "string" ||
+    !speechTags.has(tag as SpeechTag) ||
+    occurrences(text, before) !== 1
+  )
+    return undefined;
+  return { before, tag: tag as SpeechTag };
+}
+
+function occurrences(text: string, substring: string): number {
+  let count = 0;
+  let found = text.indexOf(substring);
+  while (found !== -1) {
+    count += 1;
+    found = text.indexOf(substring, found + 1);
+  }
+  return count;
 }
 
 function parseChoices(value: unknown, world: ProtocolWorld): Choice[] {

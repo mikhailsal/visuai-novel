@@ -139,6 +139,53 @@ test("protocol preserves optional per-card casts and normalizes present casts", 
   assert.equal("cast" in reactions[2].reaction[0], false);
 });
 
+test("protocol keeps only valid optional speech metadata on lines and reactions", async () => {
+  const rows = scene().split("\n");
+  const firstLine = JSON.parse(rows[1]);
+  firstLine.text = "Стой, не уходи.";
+  firstLine.speech = {
+    style: "quietly, with urgency",
+    cues: [{ before: "не уходи", tag: "sigh" }],
+  };
+  rows[1] = JSON.stringify(firstLine);
+  const terminal = JSON.parse(rows[9]);
+  terminal.choices[0].reaction[0].text = "Да, подожду.";
+  terminal.choices[0].reaction[0].speech = {
+    style: "<em>invalid</em>",
+    cues: [{ before: "Да", tag: "breath" }],
+  };
+  terminal.choices[1].reaction[0].speech = {
+    style: "too many cues",
+    cues: [
+      { before: "Ладно", tag: "sigh" },
+      { before: ".", tag: "gasp" },
+    ],
+  };
+  terminal.choices[2].reaction[0].speech = {
+    style: "x".repeat(121),
+    cues: [{ before: "Ладно", tag: "whisper" }],
+  };
+  rows[9] = JSON.stringify(terminal);
+
+  const parsed = await parseTurn(
+    chunks(rows.join("\n")),
+    protocolWorld(world),
+    false,
+  );
+  const lines = parsed.events.filter(({ kind }) => kind === "line");
+  assert.deepEqual(lines[0].speech, firstLine.speech);
+  const reactions = parsed.events.find(
+    ({ kind }) => kind === "choices",
+  ).choices;
+  assert.deepEqual(reactions[0].reaction[0].speech, {
+    cues: [{ before: "Да", tag: "breath" }],
+  });
+  assert.deepEqual(reactions[1].reaction[0].speech, {
+    style: "too many cues",
+  });
+  assert.equal("speech" in reactions[2].reaction[0], false);
+});
+
 test("protocol accepts an offstage portrait before dialogue, including a known repeat", async () => {
   const rows = scene().split("\n");
   rows.splice(
@@ -212,6 +259,36 @@ test("engine-owned repair completes an incomplete ending without replaying lines
   assert.equal(events.filter(({ kind }) => kind === "line").length, 8);
   assert.equal(events.filter(({ kind }) => kind === "memory").length, 1);
   assert.equal(writer.prompts.length, 2);
+});
+
+test("speech directions are opt-in system rules for new and repair sessions", async () => {
+  const plainWriter = fakeWriter([scene()]);
+  await consume(
+    new AgyNarrator({ writer: plainWriter, system: "custom rules" }).playTurn(
+      context(),
+      { kind: "opening" },
+    ),
+  );
+  assert.equal(plainWriter.opens[0].system, "custom rules");
+
+  const writer = fakeWriter([
+    scene({ memory: false }),
+    `${JSON.stringify(memoryEvent())}\n`,
+  ]);
+  const narrator = new AgyNarrator({
+    writer,
+    system: "custom rules",
+    speech: true,
+  });
+  const events = [];
+  await assert.rejects(async () => {
+    for await (const event of narrator.playTurn(context(), { kind: "opening" }))
+      events.push(event);
+  });
+  await collect(narrator.repairTurn(context(), "missing memory"));
+  assert.match(writer.opens[0].system, /speech/u);
+  assert.match(writer.opens[0].system, /choice\.reaction/u);
+  assert.equal(writer.opens.length, 1);
 });
 
 // Value: protects=warm agy repair preserves the playable prefix and appends its tail;

@@ -145,17 +145,23 @@ export function shouldWaitForNextScene({
 
 export function readerKeyAction(event, state) {
   if (event.key === "Escape" && state.settingsVisible) return "close-settings";
+  if (!state.gameVisible || state.outcomeVisible) return null;
+  const advance = event.key === " " && !event.repeat;
+  if (advance && state.settingsVisible && event.target.closest("#menu-button"))
+    return "advance";
   if (
-    !state.gameVisible ||
-    state.settingsVisible ||
-    state.outcomeVisible ||
     event.target.closest(
       "button, textarea, input, select, [contenteditable], a[href]",
     )
   )
     return null;
-  if (event.key === " " && !event.repeat) return "advance";
-  if (/^[1-3]$/.test(event.key) && state.actionsUnlocked && state.choices)
+  if (advance) return "advance";
+  if (
+    !state.settingsVisible &&
+    /^[1-3]$/.test(event.key) &&
+    state.actionsUnlocked &&
+    state.choices
+  )
     return Number(event.key) - 1;
   return null;
 }

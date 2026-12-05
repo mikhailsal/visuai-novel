@@ -1,4 +1,5 @@
 import {
+  appendFileSync,
   mkdirSync,
   readFileSync,
   writeFileSync,
@@ -21,10 +22,13 @@ export function readJson(path: string): unknown {
   }
 }
 export function atomicJson(path: string, data: unknown) {
+  atomicWrite(path, JSON.stringify(data, null, 2));
+}
+export function atomicWrite(path: string, data: string | Buffer) {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const temp = path + "." + randomUUID() + ".tmp";
   try {
-    writeFileSync(temp, JSON.stringify(data, null, 2), { mode: 0o600 });
+    writeFileSync(temp, data, { mode: 0o600 });
     renameSync(temp, path);
   } catch (error) {
     rmSync(temp, { force: true });
@@ -37,6 +41,21 @@ export interface Run {
   title: string;
   world: string;
   turnLimit: number;
+}
+export function recordTiming(path: string, turn: number, body: Body) {
+  if (
+    !["reaction", "pause"].includes(String(body.kind)) ||
+    typeof body.ms !== "number" ||
+    body.ms < 0 ||
+    body.ms > 86_400_000
+  )
+    throw new HttpError(400, "Некорректное время.");
+  appendFileSync(
+    path,
+    JSON.stringify({ turn, kind: body.kind, ms: body.ms, at: Date.now() }) +
+      "\n",
+  );
+  return { ok: true };
 }
 export function newRun(body: Body, notesPath: string): Run {
   const notes = storyNotes(body, notesPath);

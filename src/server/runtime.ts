@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createWriter, type Writer } from "../writers/index.js";
@@ -19,6 +19,7 @@ import {
   applyRequests,
   atomicJson,
   readJson,
+  recordTiming,
   locations,
   newRun,
   revisedRun,
@@ -37,6 +38,7 @@ interface Options {
   staging?: Staging;
   renderer?: Renderer;
   art?: boolean;
+  speech?: boolean;
 }
 interface Play {
   run: Run;
@@ -87,7 +89,9 @@ export class Runtime implements Application {
       this.lease.close();
       throw new Error("Этот каталог сохранений уже открыт другим сервером.");
     }
-    this.stage = options.staging ?? new Narrator({ writer: this.writer });
+    this.stage =
+      options.staging ??
+      new Narrator({ writer: this.writer, speech: options.speech ?? false });
     const tracks =
       (readJson(join(src, "music/tracks.json")) as
         { moods: string[] }[] | undefined) ?? [];
@@ -263,6 +267,9 @@ export class Runtime implements Application {
   artDirectory() {
     return this.play?.files.art;
   }
+  voiceRun() {
+    return this.play?.run;
+  }
   state() {
     const p = this.play;
     const base = {
@@ -359,7 +366,7 @@ export class Runtime implements Application {
     const turn = body.turn;
     if (typeof turn !== "number" || !Number.isSafeInteger(turn) || turn < 1)
       throw new HttpError(400, "Некорректный номер хода.");
-    if (name === "timing") return this.recordTiming(p, turn, body);
+    if (name === "timing") return recordTiming(p.files.journal, turn, body);
     const events = p.engine.readEvents(p.run.id, 0, turn);
     if (name === "cursor") {
       if (
@@ -387,22 +394,6 @@ export class Runtime implements Application {
       return p.engine.resume(p.run.id);
     }
     return this.action(p, turn, body, events);
-  }
-
-  private recordTiming(p: Play, turn: number, body: Body) {
-    if (
-      !["reaction", "pause"].includes(String(body.kind)) ||
-      typeof body.ms !== "number" ||
-      body.ms < 0 ||
-      body.ms > 86_400_000
-    )
-      throw new HttpError(400, "Некорректное время.");
-    appendFileSync(
-      p.files.journal,
-      JSON.stringify({ turn, kind: body.kind, ms: body.ms, at: Date.now() }) +
-        "\n",
-    );
-    return { ok: true };
   }
 
   private retryPreparation(body: Body) {

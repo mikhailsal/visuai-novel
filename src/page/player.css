@@ -223,16 +223,19 @@ textarea::placeholder {
 .hud-right > p:first-child {
   color: #c6d4d6;
 }
-.music-button,
 .menu-button {
+  display: grid;
+  place-items: center;
   border: 1px solid #f4ebd499;
   min-width: 2.1rem;
   min-height: 2.1rem;
   color: inherit;
   background: #0d161bc7;
+  font-size: 1.25rem;
+  line-height: 1;
 }
-.music-button[aria-pressed="true"] {
-  color: #f3c76a;
+.menu-button[aria-expanded="true"] {
+  border-color: #efc56c;
 }
 .settings {
   position: absolute;
@@ -246,24 +249,63 @@ textarea::placeholder {
   box-shadow: 0 12px 32px #0008;
 }
 .settings p {
-  margin-top: 0;
+  margin: 0;
   color: #cbd4d4;
   font-size: 0.9rem;
 }
-.settings button {
-  width: 100%;
-  padding: 0.6rem;
-  color: #142029;
-  border: 0;
-  background: #efc56c;
+.audio-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 2.5rem;
+  cursor: pointer;
   font-weight: 700;
 }
-.settings label {
+.audio-switch-state {
+  min-width: 3.7rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid #f4ebd47a;
+  border-radius: 99rem;
+  color: #d0d9dc;
+  background: #0d161b;
+  font-size: 0.85rem;
+  text-align: center;
+}
+.audio-switch input:checked + .audio-switch-state {
+  border-color: #efc56c;
+  color: #142029;
+  background: #efc56c;
+}
+.audio-switch input:not(:checked) + .audio-switch-state .switch-on,
+.audio-switch input:checked + .audio-switch-state .switch-off {
+  display: none;
+}
+.audio-switch input:focus-visible + .audio-switch-state {
+  outline: 2px solid #efc56c;
+  outline-offset: 3px;
+}
+.audio-switch:has(input:disabled) {
+  color: #b2bdc0;
+  cursor: default;
+}
+.settings hr {
+  border: 0;
+  border-top: 1px solid #f4ebd447;
+  margin: 1rem 0;
+}
+.settings .voice-status {
+  min-height: 1.2em;
+  margin: 0.55rem 0 0;
+  color: #cbd4d4;
+  font-size: 0.78rem;
+}
+.volume-label {
   display: block;
-  margin: 0 0 0.35rem;
+  margin: 0.4rem 0 0.35rem;
   font-size: 0.85rem;
 }
-.settings input {
+#sound-volume {
   width: 100%;
   margin: 0 0 0.9rem;
   accent-color: #efc56c;
