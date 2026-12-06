@@ -62,18 +62,19 @@ The active game's `games/<id>/` directory contains `game.sqlite`, its prepared s
 
 ## Development checks
 
-Install Python 3.10 or later and ShellCheck (the `shellcheck` package on Ubuntu). Set up the Python environment and the Git hook:
+Install the lightweight Git pre-push hook with `npm run hooks:install`. It checks pushed changes for whitespace errors and conflict markers. If you have a custom hook, chain `.githooks/pre-push` from it.
+
+GitHub Actions runs the full `npm run check` suite on pushes and pull requests. Wait for the check on the current commit before merging. The suite covers TypeScript, type-aware ESLint, Prettier, ShellCheck, Ruff, mypy, size limits, and deterministic engine, protocol, audio, HTTP and recorded-playthrough tests. It checks the experiments in `spikes/` statically.
+
+To reproduce checks locally, install Python 3.10 or later and ShellCheck (the `shellcheck` package on Ubuntu), then set up the development environment.
 
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements-dev.txt
-npm run hooks:install
 npm run check
 ```
 
-GitHub Actions runs the same `npm run check` command on pushes and pull requests as the local pre-push hook. The command uses tools from `.venv` when available. If you already have a custom pre-push hook, add `npm run check` to it.
-
-The checks cover TypeScript, type-aware ESLint, Prettier, ShellCheck, Ruff, mypy, size limits, and deterministic engine, protocol, audio, HTTP and recorded-playthrough tests. The experiments in `spikes/` are checked statically. Run `npm test` for the build and Node test suite.
+The command uses tools from `.venv` when available. Run `npm test` for the build and Node test suite alone.
 
 ## Live playthrough
 
