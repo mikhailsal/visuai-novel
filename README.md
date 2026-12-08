@@ -15,7 +15,7 @@ VN_TEXT_API_KEY=
 
 For the default writer, use a proxy access key routed to the OpenRouter account with your BYOK configuration. The API writer sends `User-Agent: visuai`. The proxy and the configured text provider receive the world notes and story context. For a trusted private proxy that only serves HTTP, set `VN_TEXT_ALLOW_HTTP=1`. To generate illustrations, sign in to the Codex CLI (`codex`) with image generation available. The illustrator receives visual descriptions and reference pictures.
 
-To write with Gemini on Google Cloud, use an [AI Proxy 2 instance configured for Vertex AI](https://github.com/mikhailsal/ai-proxy2#run-gemini-on-vertex-ai) and a key registered on that proxy. Keep `VN_TEXT_MODE=api` (the default), add this setting to `.env`, and restart the game server.
+To write with Gemini on Google Cloud, point `VN_TEXT_BASE_URL` to an [AI Proxy 2 instance configured for Vertex AI](https://github.com/mikhailsal/ai-proxy2#run-gemini-on-vertex-ai). Set `VN_TEXT_API_KEY` to a key on that proxy with access to the selected model. Keep `VN_TEXT_MODE=api` (the default), add this setting to `.env`, and restart the game server.
 
 ```dotenv
 VN_TEXT_MODEL=google/gemini-3.5-flash-lite+vertex
