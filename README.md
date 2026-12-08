@@ -6,14 +6,22 @@ Play a Russian-language visual novel written one scene at a time. In the include
 
 ## Run
 
-Use Node.js 24.22.0 or later. The default writer uses AI Proxy 2's OpenRouter-compatible API with `anthropic/claude-haiku-5.5`. Haiku uses adaptive reasoning during world and story preparation. The writer disables it when generating scenes to shorten the wait for each continuation. Put your proxy URL and AI Proxy access key in a local `.env` file or set the same variables in your environment. Fill in the empty key field with your AI Proxy access key.
+Use Node.js 24.22.0 or later. The default writer uses AI Proxy 2's OpenAI-compatible API with `anthropic/claude-haiku-5.5`. Haiku uses adaptive reasoning during world and story preparation. The writer disables it when generating scenes to shorten the wait for each continuation. Put your proxy URL and AI Proxy access key in a local `.env` file or set the same variables in your environment. Fill in the empty key field with your AI Proxy access key.
 
 ```dotenv
 VN_TEXT_BASE_URL=https://your-proxy.example/v1
 VN_TEXT_API_KEY=
 ```
 
-Use a proxy access key routed to the OpenRouter account with your BYOK configuration. The API writer sends `User-Agent: visuai`. The proxy and the configured text provider receive the world notes and story context. For a trusted private proxy that only serves HTTP, set `VN_TEXT_ALLOW_HTTP=1`. To generate illustrations, sign in to the Codex CLI (`codex`) with image generation available. The illustrator receives visual descriptions and reference pictures.
+For the default writer, use a proxy access key routed to the OpenRouter account with your BYOK configuration. The API writer sends `User-Agent: visuai`. The proxy and the configured text provider receive the world notes and story context. For a trusted private proxy that only serves HTTP, set `VN_TEXT_ALLOW_HTTP=1`. To generate illustrations, sign in to the Codex CLI (`codex`) with image generation available. The illustrator receives visual descriptions and reference pictures.
+
+To write with Gemini on Google Cloud, use an [AI Proxy 2 instance configured for Vertex AI](https://github.com/mikhailsal/ai-proxy2#run-gemini-on-vertex-ai) and a key registered on that proxy. Keep `VN_TEXT_MODE=api` (the default), add this setting to `.env`, and restart the game server.
+
+```dotenv
+VN_TEXT_MODEL=google/gemini-3.5-flash-lite+vertex
+```
+
+For Gemini 4 Carbon on the EU endpoint, set `VN_TEXT_MODEL=google/gemini-4-carbon+vertex-eu`. The proxy's `/v1/models` endpoint lists the configured aliases. The proxy manages Google credentials for text generation. In its request inspector, look for `User-Agent: visuai` and the `vertex` or `vertex-eu` route.
 
 ```sh
 npm ci
@@ -54,7 +62,7 @@ The engine saves each accepted input, readable lines, facts, promises and your r
 | `VN_DATA_DIR`      | `$XDG_DATA_HOME/visuai-novel` or `~/.local/share/visuai-novel` | World notes, the current game, SQLite saves, illustrations and timing logs. |
 | `VN_ART`           | on                                                             | Set to `off` to play without starting the illustrator.                      |
 | `VN_TEXT_MODE`     | `api`                                                          | Use `agy` to write with Antigravity.                                        |
-| `VN_TEXT_BASE_URL` | required in API mode                                           | OpenRouter-compatible API base URL. AI Proxy 2 uses `/v1`.                  |
+| `VN_TEXT_BASE_URL` | required in API mode                                           | OpenAI-compatible API base URL. AI Proxy 2 uses `/v1`.                      |
 | `VN_TEXT_API_KEY`  | required in API mode                                           | AI Proxy access key sent by the local server.                               |
 | `VN_TEXT_MODEL`    | `anthropic/claude-haiku-5.5`                                   | Text model ID served by the proxy.                                          |
 

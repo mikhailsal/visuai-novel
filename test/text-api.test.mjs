@@ -301,13 +301,13 @@ test("HTTP credit/rate errors and malformed streams remain actionable", async (t
   await session.close();
 });
 
-test("other API models receive scene context as ordinary messages", async (t) => {
+test("the Gemini AI Proxy route streams scene context as ordinary messages", async (t) => {
   const proxy = await fakeProxy(t, [success("scene")]);
   const { apiKey } = proxy;
   const writer = createWriter(undefined, {
     VN_TEXT_BASE_URL: proxy.base,
     VN_TEXT_API_KEY: apiKey,
-    VN_TEXT_MODEL: "other/model",
+    VN_TEXT_MODEL: "google/gemini-3.5-flash-lite+vertex",
   });
   const session = await writer.open({
     system: "rules and story",
@@ -318,6 +318,7 @@ test("other API models receive scene context as ordinary messages", async (t) =>
     "scene",
   ]);
   const { body } = proxy.received[0];
+  assert.equal(body.model, "google/gemini-3.5-flash-lite+vertex");
   assert.equal(body.session_id, undefined);
   assert.equal(body.reasoning, undefined);
   assert.deepEqual(body.messages, [
